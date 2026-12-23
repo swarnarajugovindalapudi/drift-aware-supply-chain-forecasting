@@ -6,6 +6,22 @@
 
 When the distribution of demand changes after deployment, can a lightweight residual-triggered update recover forecasting accuracy while requiring fewer updates than an always-updating strategy?
 
+## Current results (SYNTHETIC data only)
+
+Average test MAE over seeds 42, 43 and 44, 10 training epochs (lower is better).
+
+| Method | Abrupt | Gradual | Noise | Correlation |
+|---|---|---|---|---|
+| Graph-GRU + always adapter | 1.67 | 1.53 | 2.23 | 0.93 |
+| Graph-GRU + drift-triggered adapter | 1.68 | 1.55 | 2.23 | 0.93 |
+| Frozen graph-GRU | 3.11 | 2.75 | 2.23 | 1.04 |
+| Frozen temporal GRU | 3.19 | 2.81 | 2.24 | 1.04 |
+| Last value | 1.94 | 1.93 | 3.37 | 1.95 |
+
+- Adaptation clearly helps under abrupt and gradual shifts, slightly under correlation shift, and not under added noise.
+- The triggered adapter is close to always-on accuracy with about 20% fewer updates.
+- The graph model's edge over the temporal-only model is small, and three seeds are not enough to confirm it.
+
 ## What is implemented?
 
 - A synthetic graph-correlated demand generator with abrupt, gradual, noise, and correlation shift options.
