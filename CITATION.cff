@@ -1,0 +1,9 @@
+cff-version: 1.2.0
+message: "If you use this repository, cite it after filling in your author name, release version, and DOI if available."
+title: "Drift-Aware Online Learning for Supply-Chain Demand Forecasting with Graph Neural Networks"
+authors:
+  - family-names: "REPLACE_WITH_YOUR_SURNAME"
+    given-names: "REPLACE_WITH_YOUR_GIVEN_NAME"
+version: 0.1.0
+date-released: 2026-12-22
+license: MIT

@@ -1,0 +1,35 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "drift-aware-supply-chain-ml"
+version = "0.1.0"
+description = "Research starter for drift-aware online graph-temporal forecasting of supply-chain demand"
+readme = "README.md"
+requires-python = ">=3.10,<3.13"
+license = {text = "MIT"}
+authors = [{name = "Project starter - adapt with your own details"}]
+dependencies = [
+  "numpy>=1.26,<3.0",
+  "pandas>=2.1,<4.0",
+  "matplotlib>=3.8,<4.0",
+  "scikit-learn>=1.4,<2.0",
+  "PyYAML>=6.0,<7.0",
+  "torch>=2.3,<3.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0,<9.0", "ruff>=0.5,<1.0"]
+demo = ["streamlit>=1.35,<2.0"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"

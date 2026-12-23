@@ -1,0 +1,73 @@
+#!/usr/bin/env python
+"""Run the fully reproducible synthetic experiment without external datasets."""
+from __future__ import annotations
+
+import argparse
+from pathlib import Path
+import sys
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "src"))
+
+from drift_supply.data import generate_synthetic_supply_chain
+from drift_supply.config import load_yaml_config, DEFAULT_CONFIG
+from drift_supply.experiment import ExperimentConfig, run_experiment
+
+
+def main() -> None:
+    config_probe = argparse.ArgumentParser(add_help=False)
+    config_probe.add_argument("--config", default=str(DEFAULT_CONFIG))
+    probe_args, _ = config_probe.parse_known_args()
+    cfg = load_yaml_config(probe_args.config)
+    synth = cfg.get("synthetic", {})
+
+    parser = argparse.ArgumentParser(description=__doc__, parents=[config_probe])
+    parser.add_argument("--out-dir", default="outputs/synthetic_demo")
+    parser.add_argument("--shift-kind", choices=["abrupt", "gradual", "noise", "correlation"], default=synth.get("shift_kind", "abrupt"))
+    parser.add_argument("--seed", type=int, default=cfg.get("seed", 42))
+    parser.add_argument("--epochs", type=int, default=cfg.get("epochs", 35))
+    parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default=cfg.get("device", "auto"))
+    parser.add_argument("--nodes", type=int, default=synth.get("num_nodes", 24))
+    parser.add_argument("--steps", type=int, default=synth.get("total_steps", 720))
+    parser.add_argument("--shock-at", type=int, default=synth.get("shock_at", 560))
+    parser.add_argument("--train-end", type=int, default=cfg.get("train_end", 400))
+    parser.add_argument("--val-end", type=int, default=cfg.get("val_end", 520))
+    parser.add_argument("--lookback", type=int, default=cfg.get("lookback", 14))
+    parser.add_argument("--hidden-size", type=int, default=cfg.get("hidden_size", 32))
+    parser.add_argument("--batch-size", type=int, default=cfg.get("batch_size", 32))
+    parser.add_argument("--learning-rate", type=float, default=cfg.get("learning_rate", 0.003))
+    parser.add_argument("--weight-decay", type=float, default=cfg.get("weight_decay", 1e-5))
+    parser.add_argument("--dropout", type=float, default=cfg.get("dropout", 0.05))
+    parser.add_argument("--adapter-learning-rate", type=float, default=cfg.get("adapter_learning_rate", 0.015))
+    parser.add_argument("--drift-threshold-sigma", type=float, default=cfg.get("drift_threshold_sigma", 4.0))
+    parser.add_argument("--drift-allowance-fraction", type=float, default=cfg.get("drift_allowance_fraction", 1.0))
+    args = parser.parse_args()
+
+    demand, adjacency, metadata = generate_synthetic_supply_chain(
+        total_steps=args.steps,
+        num_nodes=args.nodes,
+        shock_at=args.shock_at,
+        shift_kind=args.shift_kind,
+        seed=args.seed,
+    )
+    cfg = ExperimentConfig(
+        lookback=args.lookback,
+        train_end=args.train_end,
+        val_end=args.val_end,
+        epochs=args.epochs,
+        batch_size=args.batch_size,
+        hidden_size=args.hidden_size,
+        learning_rate=args.learning_rate,
+        weight_decay=args.weight_decay,
+        dropout=args.dropout,
+        adapter_learning_rate=args.adapter_learning_rate,
+        drift_threshold_sigma=args.drift_threshold_sigma,
+        drift_allowance_fraction=args.drift_allowance_fraction,
+        seed=args.seed,
+        device=args.device,
+    )
+    run_experiment(demand, adjacency, args.out_dir, cfg, shift_index=args.shock_at, metadata=metadata)
+
+
+if __name__ == "__main__":
+    main()

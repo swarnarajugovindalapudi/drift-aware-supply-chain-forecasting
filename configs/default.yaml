@@ -1,0 +1,20 @@
+# Default experiment settings. CLI flags override the values where implemented.
+seed: 42
+lookback: 14
+train_end: 400
+val_end: 520
+epochs: 35
+batch_size: 32
+hidden_size: 32
+learning_rate: 0.003
+weight_decay: 0.00001
+dropout: 0.05
+adapter_learning_rate: 0.015
+drift_threshold_sigma: 4.0
+drift_allowance_fraction: 1.0
+device: auto
+synthetic:
+  total_steps: 720
+  num_nodes: 24
+  shock_at: 560
+  shift_kind: abrupt

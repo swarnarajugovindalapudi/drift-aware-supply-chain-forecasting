@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.env
+.pytest_cache/
+.ruff_cache/
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Datasets and artifacts: never commit raw data by default
+/data/raw/
+data/interim/
+data/processed/
+!data/processed/.gitkeep
+outputs/
+*.pt
+*.pth
+*.ckpt
+*.parquet
+.venv-1/
+
+.venv-1/
+
+/adapter_demo.png
+/cusum_demo.png
+/demand_plot.png
