@@ -2,6 +2,8 @@
 __pycache__/
 *.py[cod]
 *.egg-info/
+dist/
+build/
 .venv/
 venv/
 .env
@@ -26,10 +28,6 @@ outputs/
 *.parquet
 .venv-1/
 .venv-check/
-
-.venv-1/
-.venv-check/
-
 /adapter_demo.png
 /cusum_demo.png
 /demand_plot.png

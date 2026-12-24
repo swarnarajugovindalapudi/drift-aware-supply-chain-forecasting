@@ -1,9 +1,10 @@
 """Residual-based concept-drift monitoring (CUSUM, Page-Hinkley, and policy wrapper)."""
 from __future__ import annotations
 
+import math
 from collections import deque
 from dataclasses import dataclass, field
-import math
+
 import numpy as np
 
 
@@ -30,7 +31,7 @@ def _calibrate_mean_std(validation_errors: np.ndarray) -> tuple[float, float, in
     std = float(np.std(errors, ddof=1))
     if std < 1e-8:
         std = 1e-3
-    return float(np.mean(errors)), std, int(len(errors))
+    return float(np.mean(errors)), std, len(errors)
 
 
 @dataclass
@@ -338,4 +339,96 @@ def build_detector_policy(
         confirm_required=confirm_required,
         cooldown_steps=cooldown_steps,
         policy_mode=policy_mode,
+    )
+
+
+@dataclass(frozen=True)
+class AlarmOutcome:
+    """Structured scoring of confirmed alarm times against an optional known shock.
+
+    Separates:
+    - premature pre-shift alarms (`first_alarm < shock_at`)
+    - valid nonnegative post-shift detection delay (`post_alarm - shock_at >= 0`)
+    - missed post-shift detections (including latched premature alarms)
+    - no-shift control false alarms (where post-shift delay is undefined)
+    """
+    first_alarm: int | None
+    first_alarm_offset_signed: int | None
+    detection_delay_steps: float
+    detected_post_shift: bool
+    premature_alarm: bool
+    missed_detection: bool
+    no_shift_false_alarm: bool
+    false_alarm_count_before_shift: int
+    detection_status: str
+
+
+def score_alarm_outcome(
+    alarm_times: list[int] | tuple[int, ...],
+    shock_at: int | None,
+    policy_mode: str = "latch",
+) -> AlarmOutcome:
+    """Score confirmed detector alarms without conflating premature alarms with delay."""
+    sorted_alarms = sorted(int(t) for t in alarm_times)
+    first_alarm = sorted_alarms[0] if sorted_alarms else None
+
+    if shock_at is None:
+        has_fa = len(sorted_alarms) > 0
+        return AlarmOutcome(
+            first_alarm=first_alarm,
+            first_alarm_offset_signed=None,
+            detection_delay_steps=float("nan"),
+            detected_post_shift=False,
+            premature_alarm=False,
+            missed_detection=False,
+            no_shift_false_alarm=has_fa,
+            false_alarm_count_before_shift=len(sorted_alarms),
+            detection_status="no_shift_false_alarm" if has_fa else "no_shift_clean",
+        )
+
+    shock = int(shock_at)
+    pre_alarms = [t for t in sorted_alarms if t < shock]
+    post_alarms = [t for t in sorted_alarms if t >= shock]
+    offset_signed = (first_alarm - shock) if first_alarm is not None else None
+    premature = len(pre_alarms) > 0
+
+    if premature and policy_mode == "latch":
+        # A latching policy that already fired before shock_at cannot legitimately detect the shock.
+        return AlarmOutcome(
+            first_alarm=first_alarm,
+            first_alarm_offset_signed=offset_signed,
+            detection_delay_steps=float("nan"),
+            detected_post_shift=False,
+            premature_alarm=True,
+            missed_detection=True,
+            no_shift_false_alarm=False,
+            false_alarm_count_before_shift=len(pre_alarms),
+            detection_status="premature_latched",
+        )
+
+    if post_alarms:
+        delay = float(post_alarms[0] - shock)
+        status = "premature_then_detected" if premature else "detected_post_shift"
+        return AlarmOutcome(
+            first_alarm=first_alarm,
+            first_alarm_offset_signed=offset_signed,
+            detection_delay_steps=delay,
+            detected_post_shift=True,
+            premature_alarm=premature,
+            missed_detection=False,
+            no_shift_false_alarm=False,
+            false_alarm_count_before_shift=len(pre_alarms),
+            detection_status=status,
+        )
+
+    return AlarmOutcome(
+        first_alarm=first_alarm,
+        first_alarm_offset_signed=offset_signed,
+        detection_delay_steps=float("nan"),
+        detected_post_shift=False,
+        premature_alarm=premature,
+        missed_detection=True,
+        no_shift_false_alarm=False,
+        false_alarm_count_before_shift=len(pre_alarms),
+        detection_status="premature_latched" if premature else "missed",
     )

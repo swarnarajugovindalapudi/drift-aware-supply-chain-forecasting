@@ -1,13 +1,14 @@
 """Training and leakage-aware evaluation for graph-temporal drift adaptation."""
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass
 import json
-from pathlib import Path
 import random
 import time
+from dataclasses import asdict, dataclass
+from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
@@ -17,7 +18,7 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from .data import Standardizer, normalize_adjacency, validate_demand
-from .drift import build_detector_policy
+from .drift import build_detector_policy, score_alarm_outcome
 from .models import GraphTemporalForecaster, count_trainable_parameters
 from .online import NodeAffineAdapter
 
@@ -440,11 +441,7 @@ def run_experiment(
     plt.close(fig)
 
     eligible_test_steps = int(total_steps - config.val_end)
-    false_alarm_count_before_shift = (
-        int(sum(1 for t_alarm in alarm_times if t_alarm < shift_index))
-        if shift_index is not None
-        else None
-    )
+    alarm_outcome = score_alarm_outcome(alarm_times, shift_index, policy_mode=config.drift_policy_mode)
     run_metadata = {
         "config": asdict(config),
         "device": str(device),
@@ -462,16 +459,24 @@ def run_experiment(
             "cooldown_steps": config.drift_cooldown_steps,
             "baseline_mean_error_standardized": detector_policy.baseline_mean,
             "baseline_std_error_standardized": detector_policy.baseline_std,
-            "calibration_points": int(len(calibration_errors)),
+            "calibration_points": len(calibration_errors),
             "calibration_policy": "most recent max(20, half of validation errors)",
             "threshold": detector_policy.threshold,
             "allowance": detector_policy.allowance,
             "alarm_times": alarm_times,
-            "alarm_count": int(len(alarm_times)),
-            "first_alarm": alarm_times[0] if alarm_times else None,
-            "detection_delay_steps": (alarm_times[0] - shift_index) if alarm_times and shift_index is not None else None,
-            "false_alarm_before_known_shift": (bool(alarm_times and alarm_times[0] < shift_index) if shift_index is not None else None),
-            "false_alarm_count_before_shift": false_alarm_count_before_shift,
+            "alarm_count": len(alarm_times),
+            "first_alarm": alarm_outcome.first_alarm,
+            "first_alarm_offset_signed": alarm_outcome.first_alarm_offset_signed,
+            "detection_delay_steps": (
+                None if np.isnan(alarm_outcome.detection_delay_steps) else float(alarm_outcome.detection_delay_steps)
+            ),
+            "detected_post_shift": alarm_outcome.detected_post_shift,
+            "premature_alarm": alarm_outcome.premature_alarm,
+            "missed_detection": alarm_outcome.missed_detection,
+            "no_shift_false_alarm": alarm_outcome.no_shift_false_alarm,
+            "detection_status": alarm_outcome.detection_status,
+            "false_alarm_before_known_shift": (alarm_outcome.premature_alarm if shift_index is not None else None),
+            "false_alarm_count_before_shift": alarm_outcome.false_alarm_count_before_shift,
         },
         "adapter": {
             "parameters_updated_per_node": 2,

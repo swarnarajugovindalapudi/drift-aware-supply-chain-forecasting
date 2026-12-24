@@ -9,6 +9,7 @@ import json
 from pathlib import Path
 
 import matplotlib
+
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
@@ -200,9 +201,13 @@ def main() -> None:
         pre_MAE_mean=("pre_shift_MAE", "mean"),
         post_MAE_mean=("post_shift_MAE", "mean"),
         detect_rate=("detected", "mean"),
+        premature_count=("premature_alarm", lambda s: int(np.sum(s.fillna(False).astype(bool)))) if "premature_alarm" in df.columns else ("false_alarm", lambda s: int(np.sum(s.fillna(False).astype(bool)))),
+        missed_count=("missed_detection", lambda s: int(np.sum(s.fillna(False).astype(bool)))) if "missed_detection" in df.columns else ("detected", lambda s: 0),
         fa_rate=("false_alarm", "mean"),
+        delay_n=("detection_delay_steps", lambda s: int(np.isfinite(s.to_numpy(dtype=float)).sum())),
         delay_mean=("detection_delay_steps", "mean"),
         delay_std=("detection_delay_steps", "std"),
+        offset_mean=("first_alarm_offset_signed", "mean") if "first_alarm_offset_signed" in df.columns else ("detection_delay_steps", lambda s: np.nan),
         updates_mean=("update_count", "mean"),
         update_frac_mean=("update_fraction", "mean"),
         recovered_count=("recovery_time_steps", lambda s: int(np.isfinite(s.to_numpy(dtype=float)).sum())),
@@ -272,10 +277,12 @@ def main() -> None:
 
     lines.extend([
         "",
-        "## Adaptive Policies: False Alarms, Delay, and Update Cost",
+        "## Adaptive Policies: False Alarms, Post-Shift Delay, and Update Cost",
         "",
-        "| Scenario | Policy | Detect rate | FA rate | Delay (mean ± std) | Updates (/200) | Recovered |",
-        "|---|---|---:|---:|---:|---:|---:|",
+        "*`Delay` reports **nonnegative post-shift detection delay** only over valid post-shift detections (`delay_n / n_seeds`). Premature pre-shift alarms from latching detectors are excluded from `Delay` and counted separately under `Premature / FA` and `Missed`.*",
+        "",
+        "| Scenario | Policy | Post-shift detect | Premature / FA rate | Missed | Post-shift delay (mean ± std, n) | Updates (/200) | Recovered |",
+        "|---|---|---:|---:|---:|---:|---:|---:|",
     ])
     for s in scenarios:
         for m in ["graph_gru_always_adapter", "graph_gru_cusum_triggered", "graph_gru_ph_triggered", "graph_gru_policy_triggered"]:
@@ -283,11 +290,16 @@ def main() -> None:
             if hit.empty:
                 continue
             r = hit.iloc[0]
-            delay_str = f"{r['delay_mean']:.1f} ± {r['delay_std']:.1f}" if np.isfinite(r["delay_mean"]) else "—"
+            if np.isfinite(r["delay_mean"]) and int(r["delay_n"]) > 0:
+                delay_std = f"{r['delay_std']:.1f}" if np.isfinite(r["delay_std"]) else "0.0"
+                delay_str = f"{r['delay_mean']:.1f} ± {delay_std} (n={int(r['delay_n'])})"
+            else:
+                delay_str = "—"
             rec_str = f"{int(r['recovered_count'])}/{int(r['n_seeds'])}" if s != "none" else "—"
+            missed_str = f"{int(r['missed_count'])}/{int(r['n_seeds'])}" if (s != "none" and m != "graph_gru_always_adapter") else "—"
             lines.append(
                 f"| `{s}` | `{SHORT_LABEL[m]}` | {r['detect_rate']:.2f} | {r['fa_rate']:.2f} | "
-                f"{delay_str} | {r['updates_mean']:.1f} ({100*r['update_frac_mean']:.1f}%) | {rec_str} |"
+                f"{missed_str} | {delay_str} | {r['updates_mean']:.1f} ({100*r['update_frac_mean']:.1f}%) | {rec_str} |"
             )
 
     Path(args.summary_md).write_text("\n".join(lines) + "\n", encoding="utf-8")

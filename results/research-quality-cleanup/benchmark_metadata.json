@@ -1,0 +1,67 @@
+{
+  "synthetic": true,
+  "mode": "final",
+  "seeds": [
+    301,
+    302,
+    303,
+    304,
+    305,
+    306,
+    307,
+    308,
+    309,
+    310
+  ],
+  "epochs": 15,
+  "scenarios": [
+    "none",
+    "abrupt_3.0",
+    "abrupt_7.0",
+    "gradual_7.0",
+    "noise_3x",
+    "correlation_0.62"
+  ],
+  "frozen_policy": {
+    "detector_type": "cusum",
+    "threshold_sigma": 4.0,
+    "allowance_fraction": 1.0,
+    "policy_mode": "latch",
+    "confirm_window": 3,
+    "confirm_required": 2,
+    "cooldown_steps": 0
+  },
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "torch": "2.16.0+cpu",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "device": "cpu"
+  },
+  "total_wall_seconds": 463.83714770013466,
+  "trace_seed": 301,
+  "source_output_reused": "outputs/full_benchmark/final_runs.csv (generated at v0.2.0, commit bef130a)",
+  "code_revision_rescored": "bef130a + audit/research-quality-cleanup (score_alarm_outcome fix)",
+  "baselines": [
+    "graph_gru_always_adapter",
+    "graph_gru_cusum_triggered",
+    "graph_gru_frozen",
+    "graph_gru_ph_triggered",
+    "graph_gru_policy_triggered",
+    "last_value",
+    "ridge_ar",
+    "seasonal_naive_7",
+    "temporal_gru_frozen"
+  ],
+  "metric_definitions": {
+    "detection_delay_steps": "Nonnegative post-shift delay (post_alarm - shock_at) for valid post-shift detections only; NaN for missed, premature latched, or no-shift control runs.",
+    "first_alarm_offset_signed": "Diagnostic signed offset (first_alarm - shock_at); negative values indicate premature pre-shift alarms.",
+    "detected_post_shift": "True only when a valid post-shift detection occurred (never True for premature latched alarms).",
+    "premature_alarm": "True when shock_at exists and an alarm fired strictly before shock_at.",
+    "missed_detection": "True when shock_at exists and no valid post-shift detection occurred (including premature latched alarms).",
+    "no_shift_false_alarm": "True when shock_at is None and any alarm fired.",
+    "recovery_time_steps": "First endpoint where 7-day rolling MAE <= 1.25x pre_shift_MAE for 3 consecutive endpoints; NaN if not recovered.",
+    "WAPE_pct": "100 * sum(|y_hat - y|) / sum(|y|); NaN if sum(|y|) <= 1e-9."
+  }
+}

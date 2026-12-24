@@ -1,6 +1,6 @@
 # Implementation Audit
 
-*Created during Phase A audit on 2026-12-24.*
+*Initial audit created on 2026-12-24 (Sections 1–6 below are **historical** from the pre-`v0.2.0` commit session). See **Section 7** for the currently verified state.*
 
 ## 1. Repository Ground Truth
 
@@ -61,4 +61,12 @@
 - **Latch smoke demo (`scripts/run_synthetic_demo.py --epochs 2 --out-dir outputs/audit_smoke_latch`)** → exit code `0`, identical to baseline: `alarm_times=[560]`, `graph_gru_always_adapter=1.937140`, `last_value=1.955936`, `graph_gru_drift_triggered_adapter=1.978422`, `temporal_gru_frozen=3.308550`, `graph_gru_frozen=3.527439`.
 - **Cooldown smoke demo (`scripts/run_synthetic_demo.py --epochs 2 --drift-policy-mode cooldown --drift-confirm-window 3 --drift-confirm-required 2 --drift-cooldown-steps 5 --out-dir outputs/audit_smoke_cooldown`)** → exit code `0`, `alarm_count=23`, `first_alarm=561`, `detection_delay_steps=1`, `false_alarm_count_before_shift=0`, `triggered_adapter_update_count=23/200` (`0.115`), `triggered_MAE=3.404103` (vs. `always=1.937140`, `frozen=3.527439`).
 - **SupplyGraph inspection (`scripts/inspect_supplygraph.py data/raw/SupplyGraph --max-files 2`)** → exit code `0`, prints `Nodes.csv rows=41, unique Node IDs=40` and warns about duplicate `['POP001L12P']`.
-- **Git state:** Nothing committed, tagged, or pushed. All pre-existing staged changes from `v0.2.0` were preserved intact.
+- **Historical note:** At the time of that initial audit, nothing was yet committed, tagged, or pushed. `v0.2.0` was subsequently committed and tagged at `bef130a0a9a055fd8b9e552d3309d1467f14bb6a`.
+
+## 7. Currently Verified State (`audit/research-quality-cleanup`, 2026-12-24)
+
+- **Observed Git baseline:** `main` and `origin/main` point to `bef130a0a9a055fd8b9e552d3309d1467f14bb6a` (`tag: v0.2.0`; `v0.1.0` tag points to `a0c8a10`). Sandbox permissions block creating `.git/refs/heads/audit/research-quality-cleanup`, so changes sit cleanly in the working tree for user branch creation and commit.
+- **Detection-delay bug fixed:** Added `AlarmOutcome` and `score_alarm_outcome(...)` in `src/drift_supply/drift.py` and wired into `src/drift_supply/experiment.py`, `scripts/run_full_benchmark.py`, and `scripts/summarize_full_benchmark.py`. Premature pre-shift alarms are now strictly separated from nonnegative post-shift detection delay (`NaN` for missed, premature latched, and no-shift control runs; signed offset preserved separately as `first_alarm_offset_signed`).
+- **Tracked reproducible artifacts added:** `results/research-quality-cleanup/` preserves `final_runs.csv` (`540` rows, `min delay = 0.0`, `max delay = 56.0`), `aggregate_summary.csv`, `aggregate_summary.json`, `paired_comparisons.csv`, `dev_policy_summary.csv`, `benchmark_metadata.json`, `environment.txt`, and `traces/*.csv`.
+- **CI, metadata & hygiene updated:** `.github/workflows/tests.yml` now runs install, `ruff check`, `compileall`, `pytest -q`, wheel build (`pip wheel`), and a lightweight 1-epoch synthetic smoke test on Python `3.11`. `pyproject.toml` migrated to SPDX `license = "MIT"` with `[project.urls]`. Duplicate `.venv-1/` / `.venv-check/` entries removed from `.gitignore`.
+- **SupplyGraph real-data status:** Confirmed upstream (`EdgesIndex` covers `0..39` only; `Sales Order.csv` has two non-identical `POP001L12P` / `POP001L12P.1` series; `code.ipynb` offers no disambiguation). Remains **inspection-only**; no real-data model evaluation is claimed.

@@ -3,8 +3,10 @@
 Run after scripts/run_synthetic_demo.py has created outputs/synthetic_demo.
 """
 from __future__ import annotations
+
 import json
 from pathlib import Path
+
 import pandas as pd
 import streamlit as st
 

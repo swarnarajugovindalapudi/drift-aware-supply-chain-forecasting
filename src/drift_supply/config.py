@@ -1,7 +1,9 @@
 """Small YAML configuration loader used by the experiment command-line tools."""
 from __future__ import annotations
+
 from pathlib import Path
 from typing import Any
+
 import yaml
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
@@ -15,5 +17,5 @@ def load_yaml_config(path: str | Path | None = None) -> dict[str, Any]:
     with config_path.open("r", encoding="utf-8") as handle:
         config = yaml.safe_load(handle) or {}
     if not isinstance(config, dict):
-        raise ValueError("YAML configuration must have a mapping/object at its root.")
+        raise TypeError("YAML configuration must have a mapping/object at its root.")
     return config
