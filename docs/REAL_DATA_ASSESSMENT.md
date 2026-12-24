@@ -60,7 +60,7 @@ Repeated `(node1, node2)` rows occur because two products can share multiple pla
 
 ## 6. Verified vs. Unverified
 
-- **Verified (read directly from cloned files):** Licence (`LGPL-2.1`), file inventory, shapes, date range, sorting, zero-fraction, NaN counts, duplicate `POP001L12P`, `0..39` edge indices, edge row counts/columns/symmetry/self-loops.
+- **Verified (read directly from cloned files):** Licence (`LGPL-2.1`), file inventory, shapes, date range, sorting, zero-fraction, NaN counts, duplicate `POP001L12P`, `0..39` edge indices (`EdgesIndex (Product Group).csv` min/max `0..39`), edge row counts/columns/symmetry/self-loops, **non-identity** of the two Sales Order columns (`POP001L12P`: 164 nonzero, mean `740.15`, max `12,016.0`; `POP001L12P.1`: 171 nonzero, mean `530.06`, max `1,930.0`), and absence of any disambiguation in `Code/Developing heterogeneous graph/code.ipynb`.
 - **Unverified (not checked in paper PDF or upstream notebook):** Exact physical units of `Unit/` and `Weight/`, root cause of the duplicate `POP001L12P` column, whether `0.0` always means zero demand vs. unreported order, and arXiv preprint licence.
 
 ## 7. Proposed Chronological Split & Model-Size Check

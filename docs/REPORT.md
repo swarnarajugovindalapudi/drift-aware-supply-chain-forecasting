@@ -1,6 +1,6 @@
 # Technical Report: Drift-Aware Online Learning for Supply-Chain Demand Forecasting
 
-*Prototype version: `v0.2.0` (unreleased) · IIT Roorkee Research Internship (Supervisor: Prof. Ramesh Anbanandam) · All quantitative results in this report are on **SYNTHETIC** data only.*
+*Prototype version: `v0.2.0` (tagged at `bef130a0a9a055fd8b9e552d3309d1467f14bb6a`; post-tag metric/reproducibility cleanup in working tree) · IIT Roorkee Research Internship (Supervisor: Prof. Ramesh Anbanandam) · All quantitative results in this report are on **SYNTHETIC** data only.*
 
 ## 1. Problem Statement and Research Hypothesis
 
@@ -41,9 +41,11 @@ Be precise: this is **not** a reproduction of SG-Net, and online adaptation does
 - **Final synthetic benchmark:** `outputs/seed_sweep_final` (`seeds = 42, 43, 44, 45, 46`, `epochs = 20`, CPU).
 - **Baselines:** `last_value`, `temporal_gru_frozen`, `graph_gru_frozen`, `graph_gru_always_adapter` (200 updates), `graph_gru_drift_triggered_adapter`.
 - **Detector comparison:** `outputs/detector_comparison` (CUSUM and Page-Hinkley both frozen at `threshold_sigma=4.0, allowance_fraction=1.0` after dev tuning; evaluated on identical frozen-model residual streams across 9 scenarios including `none` control and shift severities `+1.5, +3.0, +5.0, +7.0`).
-- **Metrics:** MAE, RMSE, WAPE, pre/post-shift MAE, detection delay (`first_alarm - shock_at`), false-alarm rate on `none` control, triggered update count, recovery time (first endpoint where 7-day rolling MAE stays `≤ 1.25 ×` pre-shift MAE for 3 consecutive windows).
+- **Metrics:** MAE, RMSE, WAPE (guarded against zero denominators), pre/post-shift MAE, nonnegative post-shift detection delay (`detection_delay_steps = post_alarm - shock_at` only for valid post-shift detections; `NaN` for missed detections, premature latched alarms, and no-shift control runs), premature alarms, missed detections, no-shift false alarms, and diagnostic signed first-alarm offset (`first_alarm_offset_signed = first_alarm - shock_at`, reported separately and never conflated with detection delay), triggered update count/fraction, and recovery time (first endpoint where 7-day rolling MAE stays `≤ 1.25 ×` pre-shift MAE for 3 consecutive windows).
 
-## 5. Results — SYNTHETIC Data Only
+## 5. Earlier Exploratory 5-Seed Benchmark (Seeds `42–46`) — SYNTHETIC Data Only
+
+*Note: This earlier 5-seed, 20-epoch run (`outputs/seed_sweep_final`) is preserved as an **exploratory study**. The **primary benchmark** is the disjoint 10-seed, 9-baseline evaluation (`seeds 301–310`) in Section 9 (`results/research-quality-cleanup/`).*
 
 ### 5.1 Test MAE (mean ± std across 5 seeds, lower is better)
 
@@ -96,12 +98,23 @@ SupplyGraph (`https://github.com/CIOL-SUST/SupplyGraph`, licence **GNU LGPL v2.1
 
 - **Synthetic-only evidence:** Results validate pipeline mechanics only, not real supply chains.
 - **Simple model & adapter:** 4,001-parameter GRU + 48-parameter affine head; not compared against stronger online methods (e.g., FSNet, OneNet) or dynamic graph models (e.g., CGLM).
-- **Latching detector:** Saves updates only before the first alarm; no cooldown/reset mechanism yet.
-## 9. Updated 9-Baseline Held-Out Synthetic Benchmark (Seeds `301–310`, `v0.2.0`)
+- **Detector policy (`latch` vs. `cooldown`):** `DetectorPolicy` (`src/drift_supply/drift.py`) supports both `latch` and `cooldown` policy modes (with configurable rolling confirmation vote, cooldown suppression, and detector reset on confirmation). The primary held-out benchmark (Section 9) uses the `latch` configuration (`confirm_window=3, confirm_required=2, cooldown_steps=0`) selected during development tuning because `cooldown` mode degraded `abrupt_7.0` MAE (`2.88–2.95`); in `latch` mode, update savings occur only before the first confirmed alarm.
+## 9. Primary Benchmark: 9-Baseline Held-Out Synthetic Evaluation (Seeds `301–310`)
 
-Following `docs/EXPERIMENT_PROTOCOL.md`, a strictly disjoint seed split was run:
+Following `docs/EXPERIMENT_PROTOCOL.md`, a strictly disjoint policy-tuning split was executed:
 * **Dev tuning:** seeds `201–205` (`epochs=15`, `398.6s`) → froze `DetectorPolicy(detector_type="cusum", policy_mode="latch", confirm_window=3, confirm_required=2, cooldown_steps=0)`. Cooldown mode (`cooldown_steps=5` or `10`) cut updates to `12–19/200` but severely degraded `abrupt_7.0` MAE (`2.88–2.95`), so it was rejected.
-* **Final held-out evaluation:** seeds `301–310` (`n=10`, `epochs=15`, CPU `torch 2.16.0+cpu`, `463.8s`, `outputs/full_benchmark/final_runs.csv`). Full tables and paired 95% t-intervals are in `docs/BENCHMARK_SUMMARY.md` and `outputs/full_benchmark/paired_comparisons.csv`.
+* **Final held-out evaluation:** seeds `301–310` (`n=10`, `epochs=15`, CPU `torch 2.16.0+cpu`, `463.8s`). Re-scored with `score_alarm_outcome(...)` to eliminate negative detection-delay reporting; tracked artifacts live in `results/research-quality-cleanup/` (`final_runs.csv`, `aggregate_summary.csv`, `paired_comparisons.csv`, `dev_policy_summary.csv`, `benchmark_metadata.json`, `environment.txt`). Full tables are in `docs/BENCHMARK_SUMMARY.md`.
+
+### Corrected detection-delay semantics
+Earlier tables computed `first_alarm - shock_at`, which produced misleading negative delays (e.g., `-3.8 ± 12.0`) when a latching detector fired prematurely before day `560`. With `score_alarm_outcome(...)`:
+* Premature alarms on latching detectors are counted under **Premature / FA** and **Missed** (not as valid post-shift detections), with `detection_delay_steps = NaN`.
+* Signed offset is preserved separately as `first_alarm_offset_signed` for diagnosis only.
+* Nonnegative post-shift delays over valid detections (`n/10`):
+  * `abrupt_3.0`: plain CUSUM `0.6 ± 0.5 (n=9, 1 missed)` vs. 2-of-3 Policy `1.5 ± 0.5 (n=10, 0 missed)`.
+  * `abrupt_7.0`: plain CUSUM `0.0 ± 0.0 (n=9, 1 missed)` vs. 2-of-3 Policy `1.0 ± 0.0 (n=10, 0 missed)`.
+  * `gradual_7.0`: plain CUSUM `9.1 ± 2.8 (n=9, 1 missed)` vs. 2-of-3 Policy `10.0 ± 3.0 (n=10, 0 missed)`.
+  * `correlation_0.62`: plain CUSUM `9.3 ± 6.9 (n=9, 1 missed)` vs. 2-of-3 Policy `9.7 ± 6.8 (n=10, 0 missed)`.
+  * `none` control: post-shift delay is `NaN`; false alarms `3/10` (`35.2` updates) for plain CUSUM vs. `2/10` (`15.2` updates, **−57%**) for 2-of-3 Policy.
 
 ### Key findings (SYNTHETIC data only)
 

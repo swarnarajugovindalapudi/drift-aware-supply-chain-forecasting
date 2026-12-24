@@ -5,9 +5,9 @@ Rows must be sorted chronologically; columns must follow a documented node order
 """
 from __future__ import annotations
 
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Iterable
 
 import numpy as np
 import pandas as pd
@@ -20,7 +20,7 @@ class Standardizer:
     scale: np.ndarray
 
     @classmethod
-    def fit(cls, values: np.ndarray) -> "Standardizer":
+    def fit(cls, values: np.ndarray) -> Standardizer:
         values = validate_demand(values)
         mean = values.mean(axis=0)
         scale = values.std(axis=0)

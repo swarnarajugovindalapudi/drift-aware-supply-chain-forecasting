@@ -21,31 +21,33 @@
 | `graph_gru_ph_triggered` | 0.890 ± 0.027 | 0.981 ± 0.022 | 1.590 ± 0.076 | 1.472 ± 0.061 | 2.213 ± 0.036 | 0.923 ± 0.020 |
 | `graph_gru_policy_triggered` | 0.895 ± 0.018 | 0.986 ± 0.021 | 1.599 ± 0.077 | 1.475 ± 0.062 | 2.214 ± 0.035 | 0.922 ± 0.015 |
 
-## Adaptive Policies: False Alarms, Delay, and Update Cost
+## Adaptive Policies: False Alarms, Post-Shift Delay, and Update Cost
 
-| Scenario | Policy | Detect rate | FA rate | Delay (mean ± std) | Updates (/200) | Recovered |
-|---|---|---:|---:|---:|---:|---:|
-| `none` | `Always` | 0.00 | 0.00 | — | 200.0 (100.0%) | — |
-| `none` | `CUSUM` | 0.30 | 0.30 | — | 35.2 (17.6%) | — |
-| `none` | `Page-Hinkley` | 0.30 | 0.30 | — | 35.1 (17.5%) | — |
-| `none` | `Policy` | 0.20 | 0.20 | — | 15.2 (7.6%) | — |
-| `abrupt_3.0` | `Always` | 0.00 | 0.00 | — | 200.0 (100.0%) | 10/10 |
-| `abrupt_3.0` | `CUSUM` | 1.00 | 0.10 | -3.3 ± 12.2 | 163.3 (81.7%) | 10/10 |
-| `abrupt_3.0` | `Page-Hinkley` | 1.00 | 0.10 | -3.3 ± 12.2 | 163.3 (81.7%) | 10/10 |
-| `abrupt_3.0` | `Policy` | 1.00 | 0.00 | 1.5 ± 0.5 | 158.5 (79.3%) | 10/10 |
-| `abrupt_7.0` | `Always` | 0.00 | 0.00 | — | 200.0 (100.0%) | 0/10 |
-| `abrupt_7.0` | `CUSUM` | 1.00 | 0.10 | -3.8 ± 12.0 | 163.8 (81.9%) | 0/10 |
-| `abrupt_7.0` | `Page-Hinkley` | 1.00 | 0.10 | -3.8 ± 12.0 | 163.8 (81.9%) | 0/10 |
-| `abrupt_7.0` | `Policy` | 1.00 | 0.00 | 1.0 ± 0.0 | 159.0 (79.5%) | 0/10 |
-| `gradual_7.0` | `Always` | 0.00 | 0.00 | — | 200.0 (100.0%) | 10/10 |
-| `gradual_7.0` | `CUSUM` | 1.00 | 0.10 | 4.4 ± 15.1 | 155.6 (77.8%) | 9/10 |
-| `gradual_7.0` | `Page-Hinkley` | 1.00 | 0.10 | 5.1 ± 15.4 | 154.9 (77.5%) | 9/10 |
-| `gradual_7.0` | `Policy` | 1.00 | 0.00 | 10.0 ± 3.0 | 150.0 (75.0%) | 8/10 |
-| `noise_3x` | `Always` | 0.00 | 0.00 | — | 200.0 (100.0%) | 0/10 |
-| `noise_3x` | `CUSUM` | 1.00 | 0.10 | -3.8 ± 12.0 | 163.8 (81.9%) | 0/10 |
-| `noise_3x` | `Page-Hinkley` | 1.00 | 0.10 | -3.8 ± 12.0 | 163.8 (81.9%) | 0/10 |
-| `noise_3x` | `Policy` | 1.00 | 0.00 | 1.0 ± 0.0 | 159.0 (79.5%) | 0/10 |
-| `correlation_0.62` | `Always` | 0.00 | 0.00 | — | 200.0 (100.0%) | 10/10 |
-| `correlation_0.62` | `CUSUM` | 1.00 | 0.10 | 4.6 ± 16.3 | 155.4 (77.7%) | 10/10 |
-| `correlation_0.62` | `Page-Hinkley` | 1.00 | 0.10 | 9.1 ± 23.1 | 150.9 (75.4%) | 10/10 |
-| `correlation_0.62` | `Policy` | 1.00 | 0.00 | 9.7 ± 6.8 | 150.3 (75.1%) | 10/10 |
+*`Delay` reports **nonnegative post-shift detection delay** only over valid post-shift detections (`delay_n / n_seeds`). Premature pre-shift alarms from latching detectors are excluded from `Delay` and counted separately under `Premature / FA` and `Missed`.*
+
+| Scenario | Policy | Post-shift detect | Premature / FA rate | Missed | Post-shift delay (mean ± std, n) | Updates (/200) | Recovered |
+|---|---|---:|---:|---:|---:|---:|---:|
+| `none` | `Always` | 0.00 | 0.00 | — | — | 200.0 (100.0%) | — |
+| `none` | `CUSUM` | 0.00 | 0.30 | — | — | 35.2 (17.6%) | — |
+| `none` | `Page-Hinkley` | 0.00 | 0.30 | — | — | 35.1 (17.5%) | — |
+| `none` | `Policy` | 0.00 | 0.20 | — | — | 15.2 (7.6%) | — |
+| `abrupt_3.0` | `Always` | 0.00 | 0.00 | — | — | 200.0 (100.0%) | 10/10 |
+| `abrupt_3.0` | `CUSUM` | 0.90 | 0.10 | 1/10 | 0.6 ± 0.5 (n=9) | 163.3 (81.7%) | 10/10 |
+| `abrupt_3.0` | `Page-Hinkley` | 0.90 | 0.10 | 1/10 | 0.6 ± 0.5 (n=9) | 163.3 (81.7%) | 10/10 |
+| `abrupt_3.0` | `Policy` | 1.00 | 0.00 | 0/10 | 1.5 ± 0.5 (n=10) | 158.5 (79.3%) | 10/10 |
+| `abrupt_7.0` | `Always` | 0.00 | 0.00 | — | — | 200.0 (100.0%) | 0/10 |
+| `abrupt_7.0` | `CUSUM` | 0.90 | 0.10 | 1/10 | 0.0 ± 0.0 (n=9) | 163.8 (81.9%) | 0/10 |
+| `abrupt_7.0` | `Page-Hinkley` | 0.90 | 0.10 | 1/10 | 0.0 ± 0.0 (n=9) | 163.8 (81.9%) | 0/10 |
+| `abrupt_7.0` | `Policy` | 1.00 | 0.00 | 0/10 | 1.0 ± 0.0 (n=10) | 159.0 (79.5%) | 0/10 |
+| `gradual_7.0` | `Always` | 0.00 | 0.00 | — | — | 200.0 (100.0%) | 10/10 |
+| `gradual_7.0` | `CUSUM` | 0.90 | 0.10 | 1/10 | 9.1 ± 2.8 (n=9) | 155.6 (77.8%) | 9/10 |
+| `gradual_7.0` | `Page-Hinkley` | 0.90 | 0.10 | 1/10 | 9.9 ± 3.1 (n=9) | 154.9 (77.5%) | 9/10 |
+| `gradual_7.0` | `Policy` | 1.00 | 0.00 | 0/10 | 10.0 ± 3.0 (n=10) | 150.0 (75.0%) | 8/10 |
+| `noise_3x` | `Always` | 0.00 | 0.00 | — | — | 200.0 (100.0%) | 0/10 |
+| `noise_3x` | `CUSUM` | 0.90 | 0.10 | 1/10 | 0.0 ± 0.0 (n=9) | 163.8 (81.9%) | 0/10 |
+| `noise_3x` | `Page-Hinkley` | 0.90 | 0.10 | 1/10 | 0.0 ± 0.0 (n=9) | 163.8 (81.9%) | 0/10 |
+| `noise_3x` | `Policy` | 1.00 | 0.00 | 0/10 | 1.0 ± 0.0 (n=10) | 159.0 (79.5%) | 0/10 |
+| `correlation_0.62` | `Always` | 0.00 | 0.00 | — | — | 200.0 (100.0%) | 10/10 |
+| `correlation_0.62` | `CUSUM` | 0.90 | 0.10 | 1/10 | 9.3 ± 6.9 (n=9) | 155.4 (77.7%) | 10/10 |
+| `correlation_0.62` | `Page-Hinkley` | 0.90 | 0.10 | 1/10 | 14.3 ± 17.1 (n=9) | 150.9 (75.4%) | 10/10 |
+| `correlation_0.62` | `Policy` | 1.00 | 0.00 | 0/10 | 9.7 ± 6.8 (n=10) | 150.3 (75.1%) | 10/10 |

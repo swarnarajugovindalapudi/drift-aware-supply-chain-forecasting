@@ -10,20 +10,20 @@ from __future__ import annotations
 import argparse
 import json
 import platform
-from pathlib import Path
 import sys
 import time
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
-from sklearn.linear_model import Ridge
 import torch
+from sklearn.linear_model import Ridge
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from drift_supply.data import Standardizer, generate_synthetic_supply_chain
-from drift_supply.drift import build_detector_policy
+from drift_supply.drift import build_detector_policy, score_alarm_outcome
 from drift_supply.experiment import (
     ExperimentConfig,
     _metrics,
@@ -125,28 +125,23 @@ def _eval_policy(
                 active = decision.should_update
     elapsed_ms = (time.perf_counter() - t0) * 1000.0
     preds_arr = np.stack(preds, axis=0)
-    first_alarm = alarm_times[0] if alarm_times else None
+    outcome = score_alarm_outcome(alarm_times, shock_at, policy_mode=policy_mode)
     eligible = len(test_errors)
-    false_alarm = (
-        bool(first_alarm is not None)
-        if shock_at is None
-        else bool(first_alarm is not None and first_alarm < shock_at)
-    )
-    false_alarm_count = (
-        int(len(alarm_times))
-        if shock_at is None
-        else int(sum(1 for a in alarm_times if a < shock_at))
-    )
-    delay = (first_alarm - shock_at) if (first_alarm is not None and shock_at is not None) else np.nan
     return {
         "preds": preds_arr,
         "alarm_times": alarm_times,
-        "first_alarm": first_alarm,
+        "first_alarm": outcome.first_alarm,
+        "first_alarm_offset_signed": outcome.first_alarm_offset_signed,
         "alarm_count": len(alarm_times),
-        "detected": first_alarm is not None,
-        "false_alarm": false_alarm,
-        "false_alarm_count_before_shift": false_alarm_count,
-        "detection_delay_steps": delay,
+        "detected": outcome.detected_post_shift,
+        "detected_post_shift": outcome.detected_post_shift,
+        "premature_alarm": outcome.premature_alarm,
+        "missed_detection": outcome.missed_detection,
+        "no_shift_false_alarm": outcome.no_shift_false_alarm,
+        "detection_status": outcome.detection_status,
+        "false_alarm": (outcome.no_shift_false_alarm if shock_at is None else outcome.premature_alarm),
+        "false_alarm_count_before_shift": outcome.false_alarm_count_before_shift,
+        "detection_delay_steps": outcome.detection_delay_steps,
         "update_count": int(adapter.update_count),
         "eligible_steps": eligible,
         "update_fraction": float(adapter.update_count / eligible),
@@ -178,8 +173,14 @@ def _score_method(
         "post_shift_MAE": np.nan,
         "recovery_time_steps": np.nan,
         "first_alarm": np.nan,
+        "first_alarm_offset_signed": np.nan,
         "alarm_count": 0,
         "detected": False,
+        "detected_post_shift": False,
+        "premature_alarm": False,
+        "missed_detection": False,
+        "no_shift_false_alarm": False,
+        "detection_status": "not_applicable",
         "false_alarm": False,
         "false_alarm_count_before_shift": 0,
         "detection_delay_steps": np.nan,

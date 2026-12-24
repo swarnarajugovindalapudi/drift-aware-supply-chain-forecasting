@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+
 import pandas as pd
 
 SUPPORTED = {".csv", ".tsv", ".parquet"}
@@ -34,7 +35,7 @@ def main() -> None:
                 frame = pd.read_csv(path, nrows=5)
             print("Columns:", list(frame.columns))
             print(frame.head(3).to_string(index=False))
-        except Exception as exc:
+        except (OSError, ValueError, pd.errors.ParserError) as exc:
             print(f"Could not preview file ({type(exc).__name__}): {exc}")
     if len(files) > args.max_files:
         print(f"\nOnly first {args.max_files} files shown. Increase --max-files to inspect more.")

@@ -209,10 +209,11 @@ Every run writes:
 
 ## Held-out 9-baseline benchmark (seeds `301–310`, SYNTHETIC only)
 
-Following [`docs/EXPERIMENT_PROTOCOL.md`](docs/EXPERIMENT_PROTOCOL.md), a disjoint policy-tuning split (**dev seeds `201–205`**, **held-out final seeds `301–310`**, `epochs=15`, CPU) evaluated 9 baselines across 6 scenarios (`none`, `abrupt_3.0`, `abrupt_7.0`, `gradual_7.0`, `noise_3x`, `correlation_0.62`). Full tables and paired 95% t-intervals are in [`docs/BENCHMARK_SUMMARY.md`](docs/BENCHMARK_SUMMARY.md) and `outputs/full_benchmark/paired_comparisons.csv`.
+Following [`docs/EXPERIMENT_PROTOCOL.md`](docs/EXPERIMENT_PROTOCOL.md), a disjoint policy-tuning split (**dev seeds `201–205`**, **held-out final seeds `301–310`**, `epochs=15`, CPU) evaluated 9 baselines across 6 scenarios (`none`, `abrupt_3.0`, `abrupt_7.0`, `gradual_7.0`, `noise_3x`, `correlation_0.62`). Tracked per-run, aggregate, paired 95% t-interval, metadata, and environment files live in [`results/research-quality-cleanup/`](results/research-quality-cleanup/); full tables are in [`docs/BENCHMARK_SUMMARY.md`](docs/BENCHMARK_SUMMARY.md).
 
 * **Frozen policy (selected on dev `201–205`):** `CUSUM (4.0, 1.0)` + `DetectorPolicy(policy_mode="latch", confirm_window=3, confirm_required=2, cooldown_steps=0)`. Cooldown mode (`cooldown_steps=5, 10`) reduced updates to `12–19/200` on dev seeds but degraded `abrupt_7.0` MAE severely (`2.88–2.95`).
-* **False alarms & unnecessary updates (`none` control):** 2-of-3 confirmation reduced false alarms from **3/10 (30%)** (`35.2` updates) for plain CUSUM / Page-Hinkley to **2/10 (20%)** (`15.2` updates, **−57%**). On all 5 shifted scenarios, premature alarms dropped from **1/10 (10%)** to **0/10 (0%)**.
+* **False alarms, premature alarms & post-shift delay:** 2-of-3 confirmation reduced `none`-control false alarms from **3/10 (30%)** (`35.2` updates) for plain CUSUM / Page-Hinkley to **2/10 (20%)** (`15.2` updates, **−57%**). On all 5 shifted scenarios, premature alarms dropped from **1/10 (10%, counted as missed for latched detectors)** to **0/10 (0%)**. Nonnegative post-shift delay (over valid detections only) moved from `0.0 ± 0.0 (n=9)` to `1.0 ± 0.0 (n=10)` on `abrupt_7.0` and `9.1 ± 2.8 (n=9)` to `10.0 ± 3.0 (n=10)` on `gradual_7.0`.
+* **Alarm ≠ update ≠ improvement:** A drift alarm only flags elevated residual error; an online update adjusts the 48-parameter affine head while keeping base neural weights frozen; actual forecasting improvement must be verified by held-out MAE/RMSE (e.g., `noise_3x` alarms `10/10` with no MAE gain).
 * **Strong simple baselines:** `seasonal_naive_7` (`1.219 ± 0.020` MAE on `abrupt_7.0`) beat all frozen and adaptive GRUs (`1.585–1.599`). `ridge_ar` beat `graph_gru_frozen` on 4 of 5 shifted scenarios (`abrupt_3.0`, `abrupt_7.0`, `gradual_7.0`, `correlation_0.62`); only on `noise_3x` did `graph_gru_frozen` beat `ridge_ar` (`2.213` vs. `2.245`).
 * **Negative results:** Under `noise_3x`, all detectors alarmed (`10/10`) with no MAE gain (`2.213` frozen vs. `2.209` always / `2.214` policy). On `abrupt_7.0`, `0/10` adaptive runs met the `1.25×` pre-shift recovery criterion. Always-on slightly beat triggered policies on every scenario (`0.004–0.020` MAE on shifted runs), confirming an **accuracy vs. update-cost trade-off**.
 
@@ -221,6 +222,13 @@ Following [`docs/EXPERIMENT_PROTOCOL.md`](docs/EXPERIMENT_PROTOCOL.md), a disjoi
 python scripts/run_full_benchmark.py --mode dev --epochs 15 --out-dir outputs/full_benchmark
 python scripts/run_full_benchmark.py --mode final --epochs 15 --out-dir outputs/full_benchmark --policy-mode latch --confirm-window 3 --confirm-required 2 --cooldown-steps 0
 python scripts/summarize_full_benchmark.py outputs/full_benchmark
+
+# Exact local CI checks (mirrors .github/workflows/tests.yml)
+ruff check src tests scripts/run_full_benchmark.py scripts/summarize_full_benchmark.py scripts/inspect_supplygraph.py app.py
+python -m compileall -q src tests scripts app.py
+python -m pytest -q
+python -m pip wheel --no-deps --no-build-isolation -w dist .
+python scripts/run_synthetic_demo.py --epochs 1 --steps 140 --train-end 70 --val-end 90 --shock-at 110 --nodes 6 --hidden-size 8 --out-dir outputs/ci_smoke
 ```
 
 Generated figures: `docs/images/benchmark_mae_bars.png`, `docs/images/benchmark_tradeoff_updates_mae.png`, `docs/images/benchmark_forecast_abrupt.png`, `docs/images/benchmark_detector_signal.png`, `docs/images/benchmark_no_shift_forecast.png`, `docs/images/benchmark_no_shift_control.png`.

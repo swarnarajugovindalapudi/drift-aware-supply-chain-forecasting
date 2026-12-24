@@ -5,7 +5,7 @@ on:
   pull_request:
 
 jobs:
-  pytest:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -13,6 +13,17 @@ jobs:
         with:
           python-version: "3.11"
           cache: "pip"
-      - run: python -m pip install --upgrade pip
-      - run: python -m pip install -e ".[dev]"
-      - run: pytest
+      - name: Install package and dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+      - name: Lint (ruff)
+        run: ruff check src tests scripts/run_full_benchmark.py scripts/summarize_full_benchmark.py scripts/inspect_supplygraph.py app.py
+      - name: Byte-compile check
+        run: python -m compileall -q src tests scripts app.py
+      - name: Unit tests (pytest)
+        run: python -m pytest -q
+      - name: Package build check (wheel)
+        run: python -m pip wheel --no-deps --no-build-isolation -w dist .
+      - name: Lightweight synthetic smoke test
+        run: python scripts/run_synthetic_demo.py --epochs 1 --steps 140 --train-end 70 --val-end 90 --shock-at 110 --nodes 6 --hidden-size 8 --out-dir outputs/ci_smoke

@@ -1,6 +1,6 @@
-from pathlib import Path
 import inspect
 import sys
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -22,6 +22,7 @@ from drift_supply.drift import (
     PageHinkleyDriftDetector,
     build_detector_policy,
     build_drift_detector,
+    score_alarm_outcome,
 )
 from drift_supply.experiment import ExperimentConfig, run_experiment
 from drift_supply.models import GraphTemporalForecaster
@@ -138,6 +139,81 @@ def test_detector_has_no_shift_metadata_parameter():
     for cls_or_fn in (CUSUMDriftDetector.update, PageHinkleyDriftDetector.update, DetectorPolicy.step):
         params = set(inspect.signature(cls_or_fn).parameters.keys())
         assert params == {"self", "error"}
+
+
+def test_score_alarm_outcome_all_seven_cases():
+    # 1. Valid alarm after shock
+    o1 = score_alarm_outcome([563], shock_at=560, policy_mode="latch")
+    assert o1.first_alarm == 563
+    assert o1.first_alarm_offset_signed == 3
+    assert o1.detection_delay_steps == 3.0
+    assert o1.detected_post_shift is True
+    assert o1.premature_alarm is False
+    assert o1.missed_detection is False
+    assert o1.no_shift_false_alarm is False
+    assert o1.detection_status == "detected_post_shift"
+
+    # 2. Alarm exactly at shock
+    o2 = score_alarm_outcome([560], shock_at=560, policy_mode="latch")
+    assert o2.first_alarm == 560
+    assert o2.first_alarm_offset_signed == 0
+    assert o2.detection_delay_steps == 0.0
+    assert o2.detected_post_shift is True
+    assert o2.premature_alarm is False
+    assert o2.missed_detection is False
+    assert o2.detection_status == "detected_post_shift"
+
+    # 3. Premature alarm before shock in non-latched (cooldown) policy with later valid post-shift alarm
+    o3 = score_alarm_outcome([550, 562], shock_at=560, policy_mode="cooldown")
+    assert o3.first_alarm == 550
+    assert o3.first_alarm_offset_signed == -10
+    assert o3.premature_alarm is True
+    assert o3.false_alarm_count_before_shift == 1
+    assert o3.detected_post_shift is True
+    assert o3.detection_delay_steps == 2.0
+    assert o3.missed_detection is False
+    assert o3.detection_status == "premature_then_detected"
+
+    # 4. No alarm after a shock
+    o4 = score_alarm_outcome([], shock_at=560, policy_mode="latch")
+    assert o4.first_alarm is None
+    assert o4.first_alarm_offset_signed is None
+    assert np.isnan(o4.detection_delay_steps)
+    assert o4.detected_post_shift is False
+    assert o4.premature_alarm is False
+    assert o4.missed_detection is True
+    assert o4.detection_status == "missed"
+
+    # 5. No-shift control with no alarm
+    o5 = score_alarm_outcome([], shock_at=None, policy_mode="latch")
+    assert o5.first_alarm is None
+    assert o5.first_alarm_offset_signed is None
+    assert np.isnan(o5.detection_delay_steps)
+    assert o5.detected_post_shift is False
+    assert o5.no_shift_false_alarm is False
+    assert o5.false_alarm_count_before_shift == 0
+    assert o5.detection_status == "no_shift_clean"
+
+    # 6. No-shift control with false alarm
+    o6 = score_alarm_outcome([540], shock_at=None, policy_mode="latch")
+    assert o6.first_alarm == 540
+    assert o6.first_alarm_offset_signed is None
+    assert np.isnan(o6.detection_delay_steps)
+    assert o6.detected_post_shift is False
+    assert o6.no_shift_false_alarm is True
+    assert o6.false_alarm_count_before_shift == 1
+    assert o6.detection_status == "no_shift_false_alarm"
+
+    # 7. Latched detector that alarms prematurely cannot legitimately detect the later shock
+    o7 = score_alarm_outcome([523], shock_at=560, policy_mode="latch")
+    assert o7.first_alarm == 523
+    assert o7.first_alarm_offset_signed == -37
+    assert np.isnan(o7.detection_delay_steps)
+    assert o7.detected_post_shift is False
+    assert o7.premature_alarm is True
+    assert o7.missed_detection is True
+    assert o7.false_alarm_count_before_shift == 1
+    assert o7.detection_status == "premature_latched"
 
 
 def test_experiment_config_validation():
