@@ -12,6 +12,11 @@ dropout: 0.05
 adapter_learning_rate: 0.015
 drift_threshold_sigma: 4.0
 drift_allowance_fraction: 1.0
+detector_type: cusum
+drift_confirm_window: 1
+drift_confirm_required: 1
+drift_cooldown_steps: 0
+drift_policy_mode: latch
 device: auto
 synthetic:
   total_steps: 720

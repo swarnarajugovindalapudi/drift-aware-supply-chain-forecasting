@@ -8,19 +8,31 @@ When the distribution of demand changes after deployment, can a lightweight resi
 
 ## Current results (SYNTHETIC data only)
 
-Average test MAE over seeds 42, 43 and 44, 10 training epochs (lower is better).
+Test MAE (mean ± std) over 5 seeds (`42, 43, 44, 45, 46`), 20 training epochs, 720 days × 24 products (lower is better). These results validate the pipeline on controlled synthetic shifts only; they are **not** real supply-chain or SupplyGraph results.
 
 | Method | Abrupt | Gradual | Noise | Correlation |
-|---|---|---|---|---|
-| Graph-GRU + always adapter | 1.67 | 1.53 | 2.23 | 0.93 |
-| Graph-GRU + drift-triggered adapter | 1.68 | 1.55 | 2.23 | 0.93 |
-| Frozen graph-GRU | 3.11 | 2.75 | 2.23 | 1.04 |
-| Frozen temporal GRU | 3.19 | 2.81 | 2.24 | 1.04 |
-| Last value | 1.94 | 1.93 | 3.37 | 1.95 |
+|---|---:|---:|---:|---:|
+| Graph-GRU + always adapter (200 updates) | 1.64 ± 0.07 | 1.50 ± 0.06 | 2.21 ± 0.02 | 0.91 ± 0.01 |
+| Graph-GRU + drift-triggered adapter | 1.65 ± 0.07 | 1.52 ± 0.06 | 2.22 ± 0.03 | 0.92 ± 0.01 |
+| Frozen graph-GRU | 3.06 ± 0.06 | 2.70 ± 0.04 | 2.21 ± 0.02 | 1.01 ± 0.03 |
+| Frozen temporal GRU | 3.21 ± 0.08 | 2.82 ± 0.07 | 2.21 ± 0.02 | 1.02 ± 0.03 |
+| Last value | 1.93 ± 0.08 | 1.92 ± 0.08 | 3.36 ± 0.05 | 1.93 ± 0.07 |
 
-- Adaptation clearly helps under abrupt and gradual shifts, slightly under correlation shift, and not under added noise.
-- The triggered adapter is close to always-on accuracy with about 20% fewer updates.
-- The graph model's edge over the temporal-only model is small, and three seeds are not enough to confirm it.
+**Triggered adapter updates (out of 200 test days) and detection delay:**
+
+| Shift type | Mean triggered updates (min–max) | Updates saved vs always-on | First alarm delay (steps) | False alarms before day 560 |
+|---|---:|---:|---|---:|
+| Abrupt | 160.0 (160–160) | 20.0% | 0 (all 5 seeds) | 0/5 |
+| Gradual | 151.2 (149–153) | 24.4% | 7–11 | 0/5 |
+| Noise | 160.0 (160–160) | 20.0% | 0 (all 5 seeds) | 0/5 |
+| Correlation | 153.2 (141–159) | 23.4% | 1–19 | 0/5 |
+
+**Key findings from the 5-seed synthetic sweep (`outputs/seed_sweep_final`):**
+
+- **Adaptation helps on level and correlation shifts:** Online affine adaptation (48 parameters) sharply reduces test MAE under abrupt (3.06 → 1.64/1.65) and gradual (2.70 → 1.50/1.52) shifts, and modestly under correlation shift (1.01 → 0.91/0.92). Under the abrupt shift, however, neither adapter returned below the strict 1.25× pre-shift rolling-MAE recovery threshold within the test horizon (`0/5` recovered).
+- **Triggered vs always-on trade-off:** The triggered adapter cuts updates by 20–24%, while always-on adaptation had lower MAE in **5/5 seeds on every shift type** by a small margin (paired mean difference: +0.006 abrupt, +0.017 gradual, +0.010 correlation, +0.004 noise). Because the detector latches after the first alarm, savings only come from skipping pre-alarm steps.
+- **Noise-shift failure:** Under increased observation noise, the detector still alarms immediately at day 560 (5/5 seeds), and adaptation does **not** improve accuracy (2.21 frozen vs 2.21 always / 2.22 triggered).
+- **Graph vs temporal-only evidence:** Across 5 seeds at 20 epochs, `graph_gru_frozen` outperformed `temporal_gru_frozen` in 4/5 seeds on abrupt (+0.143 MAE, t = 3.3), gradual (+0.119 MAE, t = 3.1), and correlation (+0.013 MAE, t = 3.1), and 3/5 on noise (+0.002 MAE, t = 0.9). This is modest, consistent evidence in this synthetic setup—still only on a small hand-crafted graph, not a general claim about real supply-chain graphs.
 
 ## What is implemented?
 
@@ -93,19 +105,9 @@ python scripts/run_seed_sweep.py --seeds 42 43 44 --epochs 20 --out-dir outputs/
 
 The sweep writes run-level results to `benchmark_summary.csv` and group averages to `benchmark_aggregate.csv`. For a formal study, report mean and standard deviation across multiple seeds, make sure the same splits are used across methods, and do not select the best model after inspecting the test set.
 
-## A quick synthetic sanity run (illustrative only)
+## Sample plots (illustrative single synthetic run)
 
-The bundled screenshots were created from one synthetic abrupt-shift run using seed 42, 24 nodes, 720 steps, and 20 training epochs. They are only evidence that the pipeline executes end-to-end; they are not evidence of generalisation to real supply chains and should not be cited as research findings.
-
-| Method | Test MAE | Test RMSE | Test WAPE |
-|---|---:|---:|---:|
-| Graph-GRU + always adapter | 1.563 | 2.319 | 5.47% |
-| Graph-GRU + drift-triggered adapter | 1.568 | 2.321 | 5.48% |
-| Last-value baseline | 1.956 | 2.402 | 6.84% |
-| Frozen graph-GRU | 3.016 | 4.724 | 10.55% |
-| Frozen temporal GRU | 3.242 | 5.186 | 11.34% |
-
-In this single synthetic run, the detector signalled at the injected shift index. Your results may change with software versions, random seeds, the number of epochs, and parameter settings. Run the full sweep before drawing conclusions.
+The bundled screenshots in `docs/images/` were created from one synthetic abrupt-shift run (seed 42, 24 nodes, 720 steps, 20 epochs). They illustrate the plot layout and pipeline outputs only; use the 5-seed table above for quantitative comparisons. Do not cite these screenshots as real supply-chain findings.
 
 ### Sample forecast plot
 
@@ -205,15 +207,33 @@ Every run writes:
 9. Leakage audit: all scaling stats are fit on training only; validation is used for calibration/tuning; the test period does not tune thresholds or hyperparameters; each target is revealed after its forecast.
 10. Report negative results honestly. A method that is not consistently better may still reveal when adaptation is useful or unnecessary.
 
+## Held-out 9-baseline benchmark (seeds `301–310`, SYNTHETIC only)
+
+Following [`docs/EXPERIMENT_PROTOCOL.md`](docs/EXPERIMENT_PROTOCOL.md), a disjoint policy-tuning split (**dev seeds `201–205`**, **held-out final seeds `301–310`**, `epochs=15`, CPU) evaluated 9 baselines across 6 scenarios (`none`, `abrupt_3.0`, `abrupt_7.0`, `gradual_7.0`, `noise_3x`, `correlation_0.62`). Full tables and paired 95% t-intervals are in [`docs/BENCHMARK_SUMMARY.md`](docs/BENCHMARK_SUMMARY.md) and `outputs/full_benchmark/paired_comparisons.csv`.
+
+* **Frozen policy (selected on dev `201–205`):** `CUSUM (4.0, 1.0)` + `DetectorPolicy(policy_mode="latch", confirm_window=3, confirm_required=2, cooldown_steps=0)`. Cooldown mode (`cooldown_steps=5, 10`) reduced updates to `12–19/200` on dev seeds but degraded `abrupt_7.0` MAE severely (`2.88–2.95`).
+* **False alarms & unnecessary updates (`none` control):** 2-of-3 confirmation reduced false alarms from **3/10 (30%)** (`35.2` updates) for plain CUSUM / Page-Hinkley to **2/10 (20%)** (`15.2` updates, **−57%**). On all 5 shifted scenarios, premature alarms dropped from **1/10 (10%)** to **0/10 (0%)**.
+* **Strong simple baselines:** `seasonal_naive_7` (`1.219 ± 0.020` MAE on `abrupt_7.0`) beat all frozen and adaptive GRUs (`1.585–1.599`). `ridge_ar` beat `graph_gru_frozen` on 4 of 5 shifted scenarios (`abrupt_3.0`, `abrupt_7.0`, `gradual_7.0`, `correlation_0.62`); only on `noise_3x` did `graph_gru_frozen` beat `ridge_ar` (`2.213` vs. `2.245`).
+* **Negative results:** Under `noise_3x`, all detectors alarmed (`10/10`) with no MAE gain (`2.213` frozen vs. `2.209` always / `2.214` policy). On `abrupt_7.0`, `0/10` adaptive runs met the `1.25×` pre-shift recovery criterion. Always-on slightly beat triggered policies on every scenario (`0.004–0.020` MAE on shifted runs), confirming an **accuracy vs. update-cost trade-off**.
+
+```powershell
+# Re-run dev tuning (seeds 201-205) and final held-out benchmark (seeds 301-310)
+python scripts/run_full_benchmark.py --mode dev --epochs 15 --out-dir outputs/full_benchmark
+python scripts/run_full_benchmark.py --mode final --epochs 15 --out-dir outputs/full_benchmark --policy-mode latch --confirm-window 3 --confirm-required 2 --cooldown-steps 0
+python scripts/summarize_full_benchmark.py outputs/full_benchmark
+```
+
+Generated figures: `docs/images/benchmark_mae_bars.png`, `docs/images/benchmark_tradeoff_updates_mae.png`, `docs/images/benchmark_forecast_abrupt.png`, `docs/images/benchmark_detector_signal.png`, `docs/images/benchmark_no_shift_forecast.png`, `docs/images/benchmark_no_shift_control.png`.
+
 ## Limitations to disclose
 
-- The synthetic generator is not an industrial digital twin or real disruption data.
-- The graph is fixed in the starter and represented as undirected, one-hop adjacency.
-- The online adapter adjusts per-node scale/bias but does not fine-tune neural network weights.
-- The current detector is a simple CUSUM-style baseline; error autocorrelation, seasonality, and changing variance can affect alarm rates.
-- A one-step forecast study does not establish multi-day early-warning ability.
-- No privacy-preserving, causal or calibrated uncertainty guarantee is claimed.
-- The starter does not reproduce the full SG-Net paper's architecture or performance.
+- All benchmark results in this repository so far are on **synthetic data** generated by a small hand-crafted ring-cluster process; they are not an industrial digital twin or real disruption data.
+- The model is a small shared-GRU forecaster with a one-hop undirected, row-normalized adjacency channel (4,001 parameters). It does **not** reproduce the full SG-Net paper's architecture or performance.
+- The online adapter updates only a 48-parameter per-node affine calibration head (`scale * base + bias`); it does **not** fine-tune the neural network weights.
+- The detector latches on after its first alarm, so update savings only come from skipping pre-alarm steps, and it alarms on pure variance increases (noise shift) where affine adaptation does not help.
+- Under the abrupt +7 demand shift, neither adapter reached the strict recovery criterion (rolling MAE ≤ 1.25× pre-shift MAE for 3 consecutive windows) within the 160-day post-shift horizon.
+- The graph model's advantage over the temporal-only baseline is modest on synthetic data (4/5 seeds on abrupt, gradual, and correlation; 3/5 on noise) and cannot be generalized to real supply-chain graphs.
+- A one-step forecast study does not establish multi-day early-warning ability, and no privacy, causal, or calibrated uncertainty guarantee is claimed.
 
 ## Roadmap for your own research contribution
 
@@ -251,14 +271,16 @@ See [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md) for the full start-to-finish implemen
 ## References and official resources
 
 - SupplyGraph paper: https://arxiv.org/abs/2401.15299
-- SupplyGraph repository: https://github.com/ciol-researchlab/SupplyGraph
+- SupplyGraph repository: https://github.com/CIOL-SUST/SupplyGraph
 - PyTorch: https://pytorch.org/get-started/locally/
 - PyTorch Geometric Temporal (optional future extension): https://pytorch-geometric-temporal.readthedocs.io/
 - GitHub repository quickstart: https://docs.github.com/en/repositories/creating-and-managing-repositories/quickstart-for-repositories
 
 ## Suggested paper citations from the user's reading set
 
-- Salamai, A. A., & Zogaan, W. A. (2026). *SG-Net: A Spatiotemporal Graph Neural Network for Next-Step Supply-Chain Risk Monitoring via Demand Forecasting, Anomaly Detection, and Product-Relation Classification*. Electronics, 15, 4572.
-- Zhou, M., & Lu, J. (2025). *Continuous Graph Learning-Based Self-Adaptation for Multi-Stream Concept Drift*. IEEE Transactions on Cybernetics.
-- Chen, J., et al. (2026). *Test-Time Adaptation for Graph Learning: A Systematic Survey*. IJCAI 2026 Survey Track.
-- Gravina, A., & Bacciu, D. (2024). *Deep Learning for Dynamic Graphs: Models and Benchmarks*. IEEE Transactions on Neural Networks and Learning Systems.
+*Note: metadata confirmed via search results; full papers were **not** opened in full during this audit (see `docs/RELATED_WORK.md`).*
+
+- Salamai, A. A., & Zogaan, W. A. (2026). *SG-Net: A Spatiotemporal Graph Neural Network for Next-Step Supply-Chain Risk Monitoring via Demand Forecasting, Anomaly Detection, and Product-Relation Classification*. Electronics, 15, 4572. *(unverified full text — metadata seen)*
+- Zhou, M., & Lu, J. (2025). *Continuous Graph Learning-Based Self-Adaptation for Multi-Stream Concept Drift*. IEEE Transactions on Cybernetics. *(unverified full text — metadata seen)*
+- Chen, J., et al. (2026). *Test-Time Adaptation for Graph Learning: A Systematic Survey*. IJCAI 2026 Survey Track. *(unverified full text — metadata seen)*
+- Gravina, A., & Bacciu, D. (2024). *Deep Learning for Dynamic Graphs: Models and Benchmarks*. IEEE Transactions on Neural Networks and Learning Systems. *(unverified full text — metadata seen)*

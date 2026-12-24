@@ -23,7 +23,7 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, parents=[config_probe])
     p.add_argument("--out-dir", default="outputs/seed_sweep")
     p.add_argument("--seeds", type=int, nargs="+", default=[default_seed, default_seed + 1, default_seed + 2])
-    p.add_argument("--shift-kinds", nargs="+", choices=["abrupt", "gradual", "noise", "correlation"], default=["abrupt", "gradual", "noise", "correlation"])
+    p.add_argument("--shift-kinds", nargs="+", choices=["abrupt", "gradual", "noise", "correlation", "none"], default=["abrupt", "gradual", "noise", "correlation"])
     p.add_argument("--epochs", type=int, default=cfg.get("epochs", 35))
     p.add_argument("--steps", type=int, default=synth.get("total_steps", 720))
     p.add_argument("--nodes", type=int, default=synth.get("num_nodes", 24))
@@ -39,6 +39,11 @@ def main() -> None:
     p.add_argument("--adapter-learning-rate", type=float, default=cfg.get("adapter_learning_rate", 0.015))
     p.add_argument("--drift-threshold-sigma", type=float, default=cfg.get("drift_threshold_sigma", 4.0))
     p.add_argument("--drift-allowance-fraction", type=float, default=cfg.get("drift_allowance_fraction", 1.0))
+    p.add_argument("--detector-type", choices=["cusum", "page_hinkley"], default=cfg.get("detector_type", "cusum"))
+    p.add_argument("--drift-confirm-window", type=int, default=cfg.get("drift_confirm_window", 1))
+    p.add_argument("--drift-confirm-required", type=int, default=cfg.get("drift_confirm_required", 1))
+    p.add_argument("--drift-cooldown-steps", type=int, default=cfg.get("drift_cooldown_steps", 0))
+    p.add_argument("--drift-policy-mode", choices=["latch", "cooldown"], default=cfg.get("drift_policy_mode", "latch"))
     p.add_argument("--device", choices=["auto", "cpu", "cuda"], default=cfg.get("device", "auto"))
     args = p.parse_args()
     root_out = Path(args.out_dir)
@@ -57,8 +62,17 @@ def main() -> None:
                                   adapter_learning_rate=args.adapter_learning_rate,
                                   drift_threshold_sigma=args.drift_threshold_sigma,
                                   drift_allowance_fraction=args.drift_allowance_fraction,
+                                  detector_type=args.detector_type,
+                                  drift_confirm_window=args.drift_confirm_window,
+                                  drift_confirm_required=args.drift_confirm_required,
+                                  drift_cooldown_steps=args.drift_cooldown_steps,
+                                  drift_policy_mode=args.drift_policy_mode,
                                   seed=seed, device=args.device)
-            result = run_experiment(demand, adjacency, run_dir, cfg, shift_index=args.shock_at, metadata=metadata)
+            result = run_experiment(
+                demand, adjacency, run_dir, cfg,
+                shift_index=None if shift_kind == "none" else args.shock_at,
+                metadata=metadata,
+            )
             for record in result["metrics"].to_dict(orient="records"):
                 row = {"shift_kind": shift_kind, "seed": seed, **record}
                 row["first_alarm"] = result["metadata"]["detector"]["first_alarm"]

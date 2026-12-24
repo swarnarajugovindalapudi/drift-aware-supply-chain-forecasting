@@ -85,18 +85,19 @@ def generate_synthetic_supply_chain(
     shock_at: int = 560,
     shift_kind: str = "abrupt",
     seed: int = 42,
+    shift_magnitude: float = 7.0,
 ) -> tuple[np.ndarray, np.ndarray, dict]:
     """Generate synthetic correlated demand for an end-to-end demo.
 
     The series is synthetic and must never be described as real industry data.
-    Supported shifts: abrupt, gradual, noise, and correlation.
+    Supported shifts: abrupt, gradual, noise, correlation, and none (control).
     """
     if total_steps < 100:
         raise ValueError("total_steps should be >= 100 for train/validation/test splits.")
     if not 0 < shock_at < total_steps:
         raise ValueError("shock_at must be inside the series.")
-    if shift_kind not in {"abrupt", "gradual", "noise", "correlation"}:
-        raise ValueError("shift_kind must be abrupt, gradual, noise, or correlation.")
+    if shift_kind not in {"abrupt", "gradual", "noise", "correlation", "none"}:
+        raise ValueError("shift_kind must be abrupt, gradual, noise, correlation, or none.")
 
     rng = np.random.default_rng(seed)
     adj = ring_cluster_adjacency(num_nodes)
@@ -119,10 +120,10 @@ def generate_synthetic_supply_chain(
         noise_scale = 1.0 if not (shift_kind == "noise" and ti >= shock_at) else 3.0
         mean = base + trend * ti + season[ti] + coupling * neighbor_signal
         if shift_kind == "abrupt" and ti >= shock_at:
-            mean[affected] += 7.0
+            mean[affected] += shift_magnitude
         elif shift_kind == "gradual" and ti >= shock_at:
             ramp = min(1.0, (ti - shock_at + 1) / max(1, ramp_end - shock_at))
-            mean[affected] += 7.0 * ramp
+            mean[affected] += shift_magnitude * ramp
         latent[ti] = mean + rng.normal(0.0, noise_scale, num_nodes)
 
     # Demand units are positive; clipping is part of the synthetic generator only.
@@ -133,7 +134,8 @@ def generate_synthetic_supply_chain(
         "num_nodes": num_nodes,
         "shock_at": shock_at,
         "shift_kind": shift_kind,
-        "affected_nodes": affected.tolist(),
+        "shift_magnitude": float(shift_magnitude),
+        "affected_nodes": [] if shift_kind == "none" else affected.tolist(),
         "seed": seed,
         "description": "Synthetic, graph-correlated demand series with a controlled distribution shift.",
     }
@@ -143,12 +145,32 @@ def generate_synthetic_supply_chain(
 def load_demand_matrix(path: str | Path, time_col: str = "timestamp") -> tuple[np.ndarray, list[str], list[str]]:
     """Load canonical wide CSV: one row/time step, one column per node.
 
-    Missing values are rejected rather than silently imputed. Input timestamps are
-    returned as strings so the output can be joined to predictions for plotting.
+    Missing values and duplicate column headers (including pandas-mangled
+    `.1`, `.2` suffixes produced from raw duplicate headers) are rejected
+    rather than silently imputed or merged. Input timestamps are returned as
+    strings so the output can be joined to predictions for plotting.
     """
     path = Path(path)
     if not path.exists():
         raise FileNotFoundError(f"Demand matrix not found: {path}")
+    # Check raw CSV header before pandas renames duplicate columns.
+    with path.open("r", encoding="utf-8-sig", newline="") as handle:
+        header_line = handle.readline().strip()
+    if not header_line:
+        raise ValueError("Demand matrix CSV is empty.")
+    import csv as _csv
+    raw_headers = next(_csv.reader([header_line]))
+    seen: set[str] = set()
+    dup_headers: list[str] = []
+    for col in raw_headers:
+        if col in seen:
+            dup_headers.append(col)
+        seen.add(col)
+    if dup_headers:
+        raise ValueError(
+            f"Demand matrix CSV contains duplicate column header(s): {sorted(set(dup_headers))}. "
+            "Resolve duplicate node/product IDs explicitly before running experiments."
+        )
     frame = pd.read_csv(path)
     if frame.empty:
         raise ValueError("Demand matrix CSV is empty.")
@@ -178,11 +200,19 @@ def load_adjacency_from_edges(path: str | Path, node_ids: Iterable[str]) -> np.n
     preserving direction in a later research extension.
     """
     path = Path(path)
+    if not path.exists():
+        raise FileNotFoundError(f"Edge CSV not found: {path}")
     edge_df = pd.read_csv(path)
+    if edge_df.empty:
+        raise ValueError("Edge CSV is empty.")
     required = {"src", "dst"}
     if not required.issubset(edge_df.columns):
         raise ValueError(f"Edge CSV must include columns {sorted(required)}.")
+    if edge_df[["src", "dst"]].isna().any().any():
+        raise ValueError("Edge CSV contains missing src/dst endpoints. Resolve them explicitly first.")
     node_ids = [str(x) for x in node_ids]
+    if len(set(node_ids)) != len(node_ids):
+        raise ValueError("node_ids must be unique when building adjacency.")
     index = {node_id: i for i, node_id in enumerate(node_ids)}
     adjacency = np.zeros((len(node_ids), len(node_ids)), dtype=np.float32)
     ignored = 0

@@ -17,7 +17,7 @@ from torch import nn
 from torch.utils.data import DataLoader, TensorDataset
 
 from .data import Standardizer, normalize_adjacency, validate_demand
-from .drift import CUSUMDriftDetector
+from .drift import build_detector_policy
 from .models import GraphTemporalForecaster, count_trainable_parameters
 from .online import NodeAffineAdapter
 
@@ -36,8 +36,50 @@ class ExperimentConfig:
     adapter_learning_rate: float = 0.015
     drift_threshold_sigma: float = 4.0
     drift_allowance_fraction: float = 1.0
+    detector_type: str = "cusum"
+    drift_confirm_window: int = 1
+    drift_confirm_required: int = 1
+    drift_cooldown_steps: int = 0
+    drift_policy_mode: str = "latch"
     seed: int = 42
     device: str = "auto"
+
+    def __post_init__(self) -> None:
+        if self.lookback < 1:
+            raise ValueError(f"lookback must be >= 1; got {self.lookback}.")
+        if self.epochs < 1:
+            raise ValueError(f"epochs must be >= 1; got {self.epochs}.")
+        if self.batch_size < 1:
+            raise ValueError(f"batch_size must be >= 1; got {self.batch_size}.")
+        if self.hidden_size < 1:
+            raise ValueError(f"hidden_size must be >= 1; got {self.hidden_size}.")
+        if self.learning_rate <= 0.0 or not np.isfinite(self.learning_rate):
+            raise ValueError(f"learning_rate must be finite and > 0; got {self.learning_rate}.")
+        if self.weight_decay < 0.0 or not np.isfinite(self.weight_decay):
+            raise ValueError(f"weight_decay must be finite and >= 0; got {self.weight_decay}.")
+        if not (0.0 <= self.dropout < 1.0):
+            raise ValueError(f"dropout must be in [0, 1); got {self.dropout}.")
+        if self.adapter_learning_rate <= 0.0 or not np.isfinite(self.adapter_learning_rate):
+            raise ValueError(f"adapter_learning_rate must be finite and > 0; got {self.adapter_learning_rate}.")
+        if self.drift_threshold_sigma <= 0.0 or not np.isfinite(self.drift_threshold_sigma):
+            raise ValueError(f"drift_threshold_sigma must be finite and > 0; got {self.drift_threshold_sigma}.")
+        if self.drift_allowance_fraction < 0.0 or not np.isfinite(self.drift_allowance_fraction):
+            raise ValueError(f"drift_allowance_fraction must be finite and >= 0; got {self.drift_allowance_fraction}.")
+        if self.detector_type not in {"cusum", "page_hinkley"}:
+            raise ValueError(f"Unsupported detector_type '{self.detector_type}'. Choose 'cusum' or 'page_hinkley'.")
+        if self.drift_confirm_window < 1:
+            raise ValueError(f"drift_confirm_window must be >= 1; got {self.drift_confirm_window}.")
+        if not (1 <= self.drift_confirm_required <= self.drift_confirm_window):
+            raise ValueError(
+                f"drift_confirm_required must be in [1, drift_confirm_window ({self.drift_confirm_window})]; "
+                f"got {self.drift_confirm_required}."
+            )
+        if self.drift_cooldown_steps < 0:
+            raise ValueError(f"drift_cooldown_steps must be >= 0; got {self.drift_cooldown_steps}.")
+        if self.drift_policy_mode not in {"latch", "cooldown"}:
+            raise ValueError(f"Unsupported drift_policy_mode '{self.drift_policy_mode}'. Choose 'latch' or 'cooldown'.")
+        if self.device not in {"auto", "cpu", "cuda"}:
+            raise ValueError(f"Unsupported device '{self.device}'. Choose 'auto', 'cpu', or 'cuda'.")
 
 
 def seed_everything(seed: int) -> None:
@@ -246,10 +288,15 @@ def run_experiment(
     # strictly before the test interval and is never selected using test outcomes.
     calibration_length = max(20, len(val_step_errors) // 2)
     calibration_errors = val_step_errors[-calibration_length:]
-    detector = CUSUMDriftDetector.fit(
+    detector_policy = build_detector_policy(
+        config.detector_type,
         calibration_errors,
         threshold_sigma=config.drift_threshold_sigma,
         allowance_fraction=config.drift_allowance_fraction,
+        confirm_window=config.drift_confirm_window,
+        confirm_required=config.drift_confirm_required,
+        cooldown_steps=config.drift_cooldown_steps,
+        policy_mode=config.drift_policy_mode,
     )
 
     graph_adapter_always = NodeAffineAdapter(num_nodes, config.adapter_learning_rate)
@@ -277,17 +324,19 @@ def run_experiment(
         triggered_pred = scaler.inverse_transform(triggered_pred_z)
 
         base_error_z = float(np.mean(np.abs(graph_pred_z - demand_z[t])))
-        was_active = adapter_active
-        alarm_now = detector.update(base_error_z)
-        if alarm_now and not was_active:
-            adapter_active = True
+        decision = detector_policy.step(base_error_z)
+        if decision.confirmed_alarm:
             alarm_times.append(t)
         # Always-update: update after seeing this timestep's ground truth.
         graph_adapter_always.update(graph_pred_z, demand_z[t])
-        # Triggered method updates only once activated by a detector alarm.
-        if adapter_active:
+        # Triggered method updates only when permitted by the detector policy.
+        if decision.should_update:
             graph_adapter_triggered.update(graph_pred_z, demand_z[t])
             online_update_times.append(t)
+        if config.drift_policy_mode == "latch":
+            adapter_active = adapter_active or decision.should_update
+        else:
+            adapter_active = decision.should_update
 
         test_graph_raw.append(graph_pred)
         test_temporal.append(temporal_pred)
@@ -296,7 +345,11 @@ def run_experiment(
             "time_index": t,
             "timestamp": timestamps[t],
             "is_post_shift": bool(shift_index is not None and t >= shift_index),
-            "drift_alarm": bool(alarm_now),
+            "base_error_z": base_error_z,
+            "raw_drift_alarm": bool(decision.raw_alarm),
+            "drift_alarm": bool(decision.confirmed_alarm),
+            "in_cooldown": bool(decision.in_cooldown),
+            "triggered_updated_this_step": bool(decision.should_update),
             "adapter_active_for_next_step": bool(adapter_active),
             **{f"actual_node_{i}": float(actual[i]) for i in range(num_nodes)},
             **{f"last_value_node_{i}": float(demand[t-1, i]) for i in range(num_nodes)},
@@ -360,7 +413,7 @@ def run_experiment(
     test_step_errors = np.mean(np.abs(graph_arr - actual_arr), axis=1)
     fig, ax = plt.subplots(figsize=(13, 4.5))
     ax.plot(test_times, test_step_errors, label="Frozen graph-model MAE per time step")
-    ax.axhline(detector.baseline_mean, linestyle="--", label="Validation baseline mean error")
+    ax.axhline(detector_policy.baseline_mean, linestyle="--", label="Validation baseline mean error")
     if shift_index is not None:
         ax.axvline(shift_index, linestyle="--", label="Synthetic shift time")
     for alarm_t in alarm_times:
@@ -386,6 +439,12 @@ def run_experiment(
     fig.savefig(out_dir / "mae_comparison.png", dpi=160)
     plt.close(fig)
 
+    eligible_test_steps = int(total_steps - config.val_end)
+    false_alarm_count_before_shift = (
+        int(sum(1 for t_alarm in alarm_times if t_alarm < shift_index))
+        if shift_index is not None
+        else None
+    )
     run_metadata = {
         "config": asdict(config),
         "device": str(device),
@@ -396,22 +455,32 @@ def run_experiment(
         "test_interval": [config.val_end, total_steps],
         "shift_index_for_evaluation_only": shift_index,
         "detector": {
-            "baseline_mean_error_standardized": detector.baseline_mean,
-            "baseline_std_error_standardized": detector.baseline_std,
+            "detector_type": config.detector_type,
+            "policy_mode": config.drift_policy_mode,
+            "confirm_window": config.drift_confirm_window,
+            "confirm_required": config.drift_confirm_required,
+            "cooldown_steps": config.drift_cooldown_steps,
+            "baseline_mean_error_standardized": detector_policy.baseline_mean,
+            "baseline_std_error_standardized": detector_policy.baseline_std,
             "calibration_points": int(len(calibration_errors)),
             "calibration_policy": "most recent max(20, half of validation errors)",
-            "threshold": detector.threshold,
-            "allowance": detector.allowance,
+            "threshold": detector_policy.threshold,
+            "allowance": detector_policy.allowance,
             "alarm_times": alarm_times,
+            "alarm_count": int(len(alarm_times)),
             "first_alarm": alarm_times[0] if alarm_times else None,
             "detection_delay_steps": (alarm_times[0] - shift_index) if alarm_times and shift_index is not None else None,
             "false_alarm_before_known_shift": (bool(alarm_times and alarm_times[0] < shift_index) if shift_index is not None else None),
+            "false_alarm_count_before_shift": false_alarm_count_before_shift,
         },
         "adapter": {
             "parameters_updated_per_node": 2,
             "total_adapter_parameters": graph_adapter_triggered.parameter_count(),
+            "eligible_test_steps": eligible_test_steps,
             "always_adapter_update_count": graph_adapter_always.update_count,
+            "always_adapter_update_fraction": float(graph_adapter_always.update_count / eligible_test_steps),
             "triggered_adapter_update_count": graph_adapter_triggered.update_count,
+            "triggered_adapter_update_fraction": float(graph_adapter_triggered.update_count / eligible_test_steps),
             "triggered_adapter_active": adapter_active,
         },
         "models": {"graph_gru": graph_meta, "temporal_gru": temporal_meta},

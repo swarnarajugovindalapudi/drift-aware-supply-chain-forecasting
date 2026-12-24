@@ -34,6 +34,11 @@ def main() -> None:
     parser.add_argument("--adapter-learning-rate", type=float, default=cfg.get("adapter_learning_rate", 0.015))
     parser.add_argument("--drift-threshold-sigma", type=float, default=cfg.get("drift_threshold_sigma", 4.0))
     parser.add_argument("--drift-allowance-fraction", type=float, default=cfg.get("drift_allowance_fraction", 1.0))
+    parser.add_argument("--detector-type", choices=["cusum", "page_hinkley"], default=cfg.get("detector_type", "cusum"))
+    parser.add_argument("--drift-confirm-window", type=int, default=cfg.get("drift_confirm_window", 1))
+    parser.add_argument("--drift-confirm-required", type=int, default=cfg.get("drift_confirm_required", 1))
+    parser.add_argument("--drift-cooldown-steps", type=int, default=cfg.get("drift_cooldown_steps", 0))
+    parser.add_argument("--drift-policy-mode", choices=["latch", "cooldown"], default=cfg.get("drift_policy_mode", "latch"))
     parser.add_argument("--seed", type=int, default=cfg.get("seed", 42))
     parser.add_argument("--device", choices=["auto", "cpu", "cuda"], default=cfg.get("device", "auto"))
     args = parser.parse_args()
@@ -45,6 +50,11 @@ def main() -> None:
                            adapter_learning_rate=args.adapter_learning_rate,
                            drift_threshold_sigma=args.drift_threshold_sigma,
                            drift_allowance_fraction=args.drift_allowance_fraction,
+                           detector_type=args.detector_type,
+                           drift_confirm_window=args.drift_confirm_window,
+                           drift_confirm_required=args.drift_confirm_required,
+                           drift_cooldown_steps=args.drift_cooldown_steps,
+                           drift_policy_mode=args.drift_policy_mode,
                            seed=args.seed, device=args.device)
     run_experiment(demand, adjacency, args.out_dir, cfg, timestamps=timestamps, shift_index=None,
                    metadata={"source": "user-provided canonical CSV", "node_ids": node_ids,
