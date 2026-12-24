@@ -41,7 +41,7 @@ Be precise: this is **not** a reproduction of SG-Net, and online adaptation does
 - **Final synthetic benchmark:** `outputs/seed_sweep_final` (`seeds = 42, 43, 44, 45, 46`, `epochs = 20`, CPU).
 - **Baselines:** `last_value`, `temporal_gru_frozen`, `graph_gru_frozen`, `graph_gru_always_adapter` (200 updates), `graph_gru_drift_triggered_adapter`.
 - **Detector comparison:** `outputs/detector_comparison` (CUSUM and Page-Hinkley both frozen at `threshold_sigma=4.0, allowance_fraction=1.0` after dev tuning; evaluated on identical frozen-model residual streams across 9 scenarios including `none` control and shift severities `+1.5, +3.0, +5.0, +7.0`).
-- **Metrics:** MAE, RMSE, WAPE, pre/post-shift MAE, detection delay (`first_alarm - shock_at`), false-alarm rate on `none` control, triggered update count, recovery time (first endpoint where 7-day rolling MAE stays `≤ 1.25 ×` pre-shift MAE for 3 consecutive windows).
+- **Metrics:** MAE, RMSE, WAPE (guarded against zero denominators), pre/post-shift MAE, nonnegative post-shift detection delay (`detection_delay_steps = post_alarm - shock_at` only for valid post-shift detections; `NaN` for missed detections, premature latched alarms, and no-shift control runs), premature alarms, missed detections, no-shift false alarms, and diagnostic signed first-alarm offset (`first_alarm_offset_signed = first_alarm - shock_at`, reported separately and never conflated with detection delay), triggered update count/fraction, and recovery time (first endpoint where 7-day rolling MAE stays `≤ 1.25 ×` pre-shift MAE for 3 consecutive windows).
 
 ## 5. Earlier Exploratory 5-Seed Benchmark (Seeds `42–46`) — SYNTHETIC Data Only
 
@@ -98,7 +98,7 @@ SupplyGraph (`https://github.com/CIOL-SUST/SupplyGraph`, licence **GNU LGPL v2.1
 
 - **Synthetic-only evidence:** Results validate pipeline mechanics only, not real supply chains.
 - **Simple model & adapter:** 4,001-parameter GRU + 48-parameter affine head; not compared against stronger online methods (e.g., FSNet, OneNet) or dynamic graph models (e.g., CGLM).
-- **Latching detector:** Saves updates only before the first alarm; no cooldown/reset mechanism yet.
+- **Detector policy (`latch` vs. `cooldown`):** `DetectorPolicy` (`src/drift_supply/drift.py`) supports both `latch` and `cooldown` policy modes (with configurable rolling confirmation vote, cooldown suppression, and detector reset on confirmation). The primary held-out benchmark (Section 9) uses the `latch` configuration (`confirm_window=3, confirm_required=2, cooldown_steps=0`) selected during development tuning because `cooldown` mode degraded `abrupt_7.0` MAE (`2.88–2.95`); in `latch` mode, update savings occur only before the first confirmed alarm.
 ## 9. Primary Benchmark: 9-Baseline Held-Out Synthetic Evaluation (Seeds `301–310`)
 
 Following `docs/EXPERIMENT_PROTOCOL.md`, a strictly disjoint policy-tuning split was executed:

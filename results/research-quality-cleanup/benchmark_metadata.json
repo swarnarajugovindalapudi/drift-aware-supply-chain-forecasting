@@ -41,8 +41,10 @@
   },
   "total_wall_seconds": 463.83714770013466,
   "trace_seed": 301,
-  "source_output_reused": "outputs/full_benchmark/final_runs.csv (generated at v0.2.0, commit bef130a)",
-  "code_revision_rescored": "bef130a + audit/research-quality-cleanup (score_alarm_outcome fix)",
+  "original_benchmark_source_commit": "bef130a0a9a055fd8b9e552d3309d1467f14bb6a",
+  "scoring_correction_commit": "4787b75604ef00fbc1fd4e22466b1f9a665ab078",
+  "source_output_reused": "outputs/full_benchmark/final_runs.csv (generated at v0.2.0)",
+  "code_revision_rescored": "4787b75604ef00fbc1fd4e22466b1f9a665ab078",
   "baselines": [
     "graph_gru_always_adapter",
     "graph_gru_cusum_triggered",
