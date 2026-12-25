@@ -1,0 +1,182 @@
+{
+  "config": {
+    "lookback": 14,
+    "train_end": 400,
+    "val_end": 520,
+    "epochs": 15,
+    "batch_size": 32,
+    "hidden_size": 32,
+    "learning_rate": 0.003,
+    "weight_decay": 1e-05,
+    "dropout": 0.05,
+    "adapter_learning_rate": 0.015,
+    "drift_threshold_sigma": 4.0,
+    "drift_allowance_fraction": 1.0,
+    "detector_type": "cusum",
+    "drift_confirm_window": 3,
+    "drift_confirm_required": 2,
+    "drift_cooldown_steps": 0,
+    "drift_policy_mode": "latch",
+    "seed": 301,
+    "device": "cpu"
+  },
+  "device": "cpu",
+  "num_time_steps": 720,
+  "num_nodes": 24,
+  "train_interval": [
+    14,
+    400
+  ],
+  "validation_interval": [
+    400,
+    520
+  ],
+  "test_interval": [
+    520,
+    720
+  ],
+  "shift_index_for_evaluation_only": 560,
+  "detector": {
+    "detector_type": "cusum",
+    "policy_mode": "latch",
+    "confirm_window": 3,
+    "confirm_required": 2,
+    "cooldown_steps": 0,
+    "baseline_mean_error_standardized": 0.3899563511212667,
+    "baseline_std_error_standardized": 0.06835980640615638,
+    "calibration_points": 60,
+    "calibration_policy": "most recent max(20, half of validation errors)",
+    "threshold": 0.2734392256246255,
+    "allowance": 0.06835980640615638,
+    "alarm_times": [
+      561
+    ],
+    "alarm_count": 1,
+    "first_alarm": 561,
+    "first_alarm_offset_signed": 1,
+    "detection_delay_steps": 1.0,
+    "detected_post_shift": true,
+    "premature_alarm": false,
+    "missed_detection": false,
+    "no_shift_false_alarm": false,
+    "detection_status": "detected_post_shift",
+    "false_alarm_before_known_shift": false,
+    "false_alarm_count_before_shift": 0
+  },
+  "adapter": {
+    "parameters_updated_per_node": 2,
+    "total_adapter_parameters": 48,
+    "eligible_test_steps": 200,
+    "always_adapter_update_count": 200,
+    "always_adapter_update_fraction": 1.0,
+    "triggered_adapter_update_count": 159,
+    "triggered_adapter_update_fraction": 0.795,
+    "triggered_adapter_active": true
+  },
+  "models": {
+    "graph_gru": {
+      "use_graph": true,
+      "best_validation_mse_standardized": 0.25190022587776184,
+      "best_epoch": 14,
+      "training_seconds": 6.778104600030929,
+      "trainable_parameters": 4001,
+      "train_curve": [
+        0.9424256086349487,
+        0.687479690863536,
+        0.37164875864982605,
+        0.30293201024715716,
+        0.2729548215866089,
+        0.2651690130050366,
+        0.2648777606395575,
+        0.2467682109429286,
+        0.25449796135608965,
+        0.25286687910556793,
+        0.2596122702726951,
+        0.25191581363861376,
+        0.2503518152695436,
+        0.25338541200527775,
+        0.24875116348266602
+      ],
+      "validation_curve": [
+        0.8440448045730591,
+        0.438294380903244,
+        0.33459874987602234,
+        0.29852697253227234,
+        0.2760121524333954,
+        0.267553448677063,
+        0.2601845860481262,
+        0.25781092047691345,
+        0.2564399838447571,
+        0.255376398563385,
+        0.25346022844314575,
+        0.2563943564891815,
+        0.25423839688301086,
+        0.25190022587776184,
+        0.2521303594112396
+      ]
+    },
+    "temporal_gru": {
+      "use_graph": false,
+      "best_validation_mse_standardized": 0.2528313994407654,
+      "best_epoch": 14,
+      "training_seconds": 6.206294599920511,
+      "trainable_parameters": 3905,
+      "train_curve": [
+        0.9262678027153015,
+        0.6781848829526168,
+        0.37116361352113575,
+        0.30811726588469285,
+        0.26917633643517125,
+        0.26088650639240557,
+        0.26377785549714017,
+        0.24952561121720535,
+        0.25489670496720535,
+        0.25559535507972425,
+        0.2596189035819127,
+        0.2544764635654596,
+        0.2509418187233118,
+        0.2554155725699205,
+        0.24935669623888457
+      ],
+      "validation_curve": [
+        0.8181531429290771,
+        0.4267859160900116,
+        0.3456922173500061,
+        0.2900817096233368,
+        0.2720584571361542,
+        0.26264312863349915,
+        0.25945037603378296,
+        0.25798073410987854,
+        0.2577175498008728,
+        0.25558456778526306,
+        0.25370851159095764,
+        0.25671976804733276,
+        0.25453072786331177,
+        0.2528313994407654,
+        0.2535085380077362
+      ]
+    }
+  },
+  "test_loop_wall_seconds": 0.963723799912259,
+  "metadata": {
+    "synthetic": true,
+    "total_steps": 720,
+    "num_nodes": 24,
+    "shock_at": 560,
+    "shift_kind": "abrupt",
+    "shift_magnitude": 7.0,
+    "affected_nodes": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      7
+    ],
+    "seed": 301,
+    "description": "Synthetic, graph-correlated demand series with a controlled distribution shift."
+  },
+  "important_interpretation": "Synthetic shift location is known only for evaluation/plotting. It is never supplied to the detector or model. Test-time predictions are generated before the corresponding target is used for adaptation."
+}
