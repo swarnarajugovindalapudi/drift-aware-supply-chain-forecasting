@@ -23,7 +23,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from drift_supply.data import Standardizer, generate_synthetic_supply_chain
-from drift_supply.drift import build_detector_policy, score_alarm_outcome
+from drift_supply.drift import VarianceAwareDriftGate, build_detector_policy, score_alarm_outcome
 from drift_supply.experiment import (
     ExperimentConfig,
     _metrics,
@@ -254,6 +254,11 @@ def _collect_scenario_seed(shift_kind: str, magnitude: float, seed: int, epochs:
         "ridge_pred": ridge_pred,
         "test_actual_z": np.stack(test_actual_z),
         "test_actual": np.stack(test_actual),
+        "val_signed_res": np.stack([
+            _predict_one(graph_model, demand_z[t - cfg.lookback:t], adj, True, device) - demand_z[t]
+            for t in range(cfg.train_end, cfg.val_end)
+        ], axis=0)[-calib_len:],
+        "test_signed_res": np.stack(test_pred_z) - np.stack(test_actual_z),
         "last_value": demand[cfg.val_end - 1:719],
         "seasonal_naive_7": demand[cfg.val_end - 7:713],
         "test_times": np.arange(cfg.val_end, 720),
@@ -261,7 +266,75 @@ def _collect_scenario_seed(shift_kind: str, magnitude: float, seed: int, epochs:
     }
 
 
-def _save_trace(path: Path, bundle: dict, always_res: dict, cusum_res: dict, ph_res: dict, policy_res: dict) -> None:
+def _eval_var_aware(
+    val_signed_res: np.ndarray,
+    test_signed_res: np.ndarray,
+    test_pred_z: np.ndarray,
+    test_actual_z: np.ndarray,
+    scaler: Standardizer,
+    val_end: int,
+    shock_at: int | None,
+    adapter_lr: float,
+    window_size: int = 10,
+    quantile: float = 0.75,
+    threshold_sigma: float = 8.0,
+    allowance_fraction: float = 2.0,
+    confirm_window: int = 2,
+    confirm_required: int = 2,
+) -> dict:
+    """Run VarianceAwareDriftGate causally on per-node signed residuals."""
+    num_nodes = test_pred_z.shape[1]
+    adapter = NodeAffineAdapter(num_nodes, learning_rate=adapter_lr)
+    gate = VarianceAwareDriftGate.fit(
+        val_signed_res,
+        window_size=window_size,
+        quantile=quantile,
+        threshold_sigma=threshold_sigma,
+        allowance_fraction=allowance_fraction,
+        confirm_window=confirm_window,
+        confirm_required=confirm_required,
+    )
+    active = False
+    alarm_times: list[int] = []
+    preds = []
+    t0 = time.perf_counter()
+    for i in range(len(test_signed_res)):
+        t = val_end + i
+        pred_z = adapter.predict(test_pred_z[i]) if active else test_pred_z[i]
+        preds.append(scaler.inverse_transform(pred_z))
+        decision = gate.step(test_signed_res[i])
+        if decision.confirmed_alarm:
+            alarm_times.append(t)
+        if decision.should_update:
+            adapter.update(test_pred_z[i], test_actual_z[i])
+        active = active or decision.should_update
+    elapsed_ms = (time.perf_counter() - t0) * 1000.0
+    preds_arr = np.stack(preds, axis=0)
+    outcome = score_alarm_outcome(alarm_times, shock_at, policy_mode="latch")
+    eligible = len(test_signed_res)
+    return {
+        "preds": preds_arr,
+        "alarm_times": alarm_times,
+        "first_alarm": outcome.first_alarm,
+        "first_alarm_offset_signed": outcome.first_alarm_offset_signed,
+        "alarm_count": len(alarm_times),
+        "detected": outcome.detected_post_shift,
+        "detected_post_shift": outcome.detected_post_shift,
+        "premature_alarm": outcome.premature_alarm,
+        "missed_detection": outcome.missed_detection,
+        "no_shift_false_alarm": outcome.no_shift_false_alarm,
+        "detection_status": outcome.detection_status,
+        "false_alarm": (outcome.no_shift_false_alarm if shock_at is None else outcome.premature_alarm),
+        "false_alarm_count_before_shift": outcome.false_alarm_count_before_shift,
+        "detection_delay_steps": outcome.detection_delay_steps,
+        "update_count": int(adapter.update_count),
+        "eligible_steps": eligible,
+        "update_fraction": float(adapter.update_count / eligible),
+        "policy_loop_ms": float(elapsed_ms),
+    }
+
+
+def _save_trace(path: Path, bundle: dict, always_res: dict, cusum_res: dict, ph_res: dict, policy_res: dict, va_res: dict | None = None) -> None:
     """Save compact per-step trace (mean across nodes + node 0) for plotting."""
     t = bundle["test_times"]
     actual = bundle["test_actual"]
@@ -278,6 +351,10 @@ def _save_trace(path: Path, bundle: dict, always_res: dict, cusum_res: dict, ph_
         "cusum_alarm": np.isin(t, cusum_res["alarm_times"]).astype(int),
         "ph_alarm": np.isin(t, ph_res["alarm_times"]).astype(int),
         "policy_alarm": np.isin(t, policy_res["alarm_times"]).astype(int),
+        **({
+            "var_aware_node0": va_res["preds"][:, 0],
+            "var_aware_alarm": np.isin(t, va_res["alarm_times"]).astype(int),
+        } if va_res is not None else {}),
     })
     path.parent.mkdir(parents=True, exist_ok=True)
     df.to_csv(path, index=False)
@@ -285,18 +362,69 @@ def _save_trace(path: Path, bundle: dict, always_res: dict, cusum_res: dict, ph_
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--mode", choices=["dev", "final"], required=True)
+    parser.add_argument("--mode", choices=["dev", "dev_va", "final"], required=True)
     parser.add_argument("--epochs", type=int, default=15)
     parser.add_argument("--out-dir", default="outputs/full_benchmark")
     parser.add_argument("--policy-mode", choices=["latch", "cooldown"], default="latch")
     parser.add_argument("--confirm-window", type=int, default=3)
     parser.add_argument("--confirm-required", type=int, default=2)
     parser.add_argument("--cooldown-steps", type=int, default=0)
+    parser.add_argument("--va-window", type=int, default=10)
+    parser.add_argument("--va-threshold-sigma", type=float, default=8.0)
+    parser.add_argument("--va-allowance-fraction", type=float, default=2.0)
     parser.add_argument("--seeds", type=int, nargs="+", default=None)
     args = parser.parse_args()
 
     out_dir = Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    if args.mode == "dev_va":
+        seeds = args.seeds or DEV_SEEDS
+        va_grid = [
+            (w, th, al)
+            for w in (7, 10, 14)
+            for th in (6.0, 8.0, 10.0)
+            for al in (1.5, 2.0)
+        ]
+        rows = []
+        t_start = time.perf_counter()
+        for shift_kind, mag, label in SCENARIOS:
+            for seed in seeds:
+                b = _collect_scenario_seed(shift_kind, mag, seed, args.epochs)
+                for w, th, al in va_grid:
+                    res = _eval_var_aware(
+                        b["val_signed_res"], b["test_signed_res"], b["test_pred_z"], b["test_actual_z"],
+                        b["scaler"], b["cfg"].val_end, b["shock_at"], b["cfg"].adapter_learning_rate,
+                        window_size=w, quantile=0.75, threshold_sigma=th, allowance_fraction=al,
+                        confirm_window=2, confirm_required=2,
+                    )
+                    r = _score_method(label, shift_kind, mag, seed, f"va_w{w}_th{th}_al{al}",
+                                      b["test_actual"], res["preds"], b["test_times"], b["shock_at"], res)
+                    r.update({"va_window": w, "va_threshold_sigma": th, "va_allowance_fraction": al})
+                    rows.append(r)
+        df = pd.DataFrame(rows)
+        df.to_csv(out_dir / "dev_va_raw.csv", index=False)
+        ctrl = df[df["scenario"] == "none"].groupby(["va_window", "va_threshold_sigma", "va_allowance_fraction"]).agg(
+            none_fa=("false_alarm", "mean"),
+        )
+        noise = df[df["scenario"] == "noise_3x"].groupby(["va_window", "va_threshold_sigma", "va_allowance_fraction"]).agg(
+            noise_detect=("detected", "mean"),
+            noise_fa=("false_alarm", "mean"),
+            noise_updates=("update_count", "mean"),
+        )
+        ab7 = df[df["scenario"] == "abrupt_7.0"].groupby(["va_window", "va_threshold_sigma", "va_allowance_fraction"]).agg(
+            ab7_detect=("detected", "mean"),
+            ab7_mae=("MAE", "mean"),
+            ab7_delay=("detection_delay_steps", "mean"),
+        )
+        summary = ctrl.join(noise).join(ab7).reset_index()
+        summary["unhelpful_rate"] = summary["none_fa"] + summary["noise_detect"] + summary["noise_fa"]
+        summary["meets_ab7"] = summary["ab7_detect"] >= 0.80
+        summary = summary.sort_values(["meets_ab7", "unhelpful_rate", "ab7_mae", "ab7_delay"], ascending=[False, True, True, True])
+        summary.to_csv(out_dir / "dev_va_summary.csv", index=False)
+        print(f"Variance-aware dev tuning complete in {time.perf_counter() - t_start:.1f}s")
+        print(summary.head(12).to_string(index=False))
+        return
 
     if args.mode == "dev":
         seeds = args.seeds or DEV_SEEDS
@@ -384,13 +512,22 @@ def main() -> None:
                 b["calib_errors"], b["test_errors"], b["test_pred_z"], b["test_actual_z"],
                 b["scaler"], b["cfg"].val_end, b["shock_at"], b["cfg"].adapter_learning_rate,
             )
+            va_res = _eval_var_aware(
+                b["val_signed_res"], b["test_signed_res"], b["test_pred_z"], b["test_actual_z"],
+                b["scaler"], b["cfg"].val_end, b["shock_at"], b["cfg"].adapter_learning_rate,
+                window_size=args.va_window, quantile=0.75,
+                threshold_sigma=args.va_threshold_sigma,
+                allowance_fraction=args.va_allowance_fraction,
+                confirm_window=2, confirm_required=2,
+            )
             rows.append(_score_method(label, shift_kind, mag, seed, "graph_gru_always_adapter", b["test_actual"], always_res["preds"], b["test_times"], b["shock_at"], always_res))
             rows.append(_score_method(label, shift_kind, mag, seed, "graph_gru_cusum_triggered", b["test_actual"], cusum_res["preds"], b["test_times"], b["shock_at"], cusum_res))
             rows.append(_score_method(label, shift_kind, mag, seed, "graph_gru_ph_triggered", b["test_actual"], ph_res["preds"], b["test_times"], b["shock_at"], ph_res))
             rows.append(_score_method(label, shift_kind, mag, seed, "graph_gru_policy_triggered", b["test_actual"], policy_res["preds"], b["test_times"], b["shock_at"], policy_res))
+            rows.append(_score_method(label, shift_kind, mag, seed, "graph_gru_var_aware_triggered", b["test_actual"], va_res["preds"], b["test_times"], b["shock_at"], va_res))
 
             if seed == trace_seed:
-                _save_trace(out_dir / "traces" / f"{label}_seed_{seed}.csv", b, always_res, cusum_res, ph_res, policy_res)
+                _save_trace(out_dir / "traces" / f"{label}_seed_{seed}.csv", b, always_res, cusum_res, ph_res, policy_res, va_res)
 
     df = pd.DataFrame(rows)
     df.to_csv(out_dir / "final_runs.csv", index=False)
@@ -409,6 +546,14 @@ def main() -> None:
             "confirm_window": args.confirm_window,
             "confirm_required": args.confirm_required,
             "cooldown_steps": args.cooldown_steps,
+        },
+        "variance_aware_gate": {
+            "window_size": args.va_window,
+            "quantile": 0.75,
+            "threshold_sigma": args.va_threshold_sigma,
+            "allowance_fraction": args.va_allowance_fraction,
+            "confirm_window": 2,
+            "confirm_required": 2,
         },
         "machine": {
             "platform": platform.platform(),

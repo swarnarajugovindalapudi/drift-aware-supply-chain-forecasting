@@ -233,6 +233,14 @@ python scripts/run_synthetic_demo.py --epochs 1 --steps 140 --train-end 70 --val
 
 Generated figures: `docs/images/benchmark_mae_bars.png`, `docs/images/benchmark_tradeoff_updates_mae.png`, `docs/images/benchmark_forecast_abrupt.png`, `docs/images/benchmark_detector_signal.png`, `docs/images/benchmark_no_shift_forecast.png`, `docs/images/benchmark_no_shift_control.png`.
 
+## Variance-aware extension & fresh 10-baseline benchmark (`results/final-benchmark-v0.3/`)
+
+A 10th method — `VarianceAwareDriftGate` (`src/drift_supply/drift.py`, trailing 7-day signed location-to-scale ratio `|mean_w(r)| / max(std_w(r), sigma_floor)`, `q=0.75`, tuned on dev `201–205` to `th=10.0, al=2.0`) — was evaluated freshly alongside all 9 existing baselines on held-out seeds `301–310` (`524.3s`, CPU). Historical 9-baseline results remain preserved in [`results/research-quality-cleanup/`](results/research-quality-cleanup/).
+
+* **`noise_3x` suppression:** Alarms dropped from **`10/10` → `2/10`**, updates dropped from **`159.0` → `16.3` (−90%)**, with unchanged MAE (`2.213` vs. `2.214`).
+* **All 4 structural shifts:** **`10/10` detected, `0/10` premature, `0/10` missed** (modest delay trade-off: `abrupt_7.0` `5.2 ± 0.6` vs. `1.0 ± 0.0`).
+* **Honest trade-off (`none` control):** False alarms rose to **`5/10`** (vs. **`2/10`** for `Policy (2-of-3)`), so `CUSUM + 2-of-3` remains the default. See [`docs/PRESENTATION.md`](docs/PRESENTATION.md) for the 8-slide supervisor deck and 5-minute speaking script.
+
 ## Streamlit Community Cloud deployment
 
 The repository is configured to deploy as a lightweight, read-only research showcase website using tracked precomputed files (`demo_data/` and `results/research-quality-cleanup/`) with **no model training on page load** and minimal cloud dependencies (`requirements.txt`: `streamlit`, `pandas`, `numpy`).

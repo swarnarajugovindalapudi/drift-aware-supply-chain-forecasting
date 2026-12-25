@@ -13,9 +13,18 @@ import streamlit as st
 
 REPO_ROOT = Path(__file__).resolve().parent
 DEMO_DIR = REPO_ROOT / "demo_data"
-RESULTS_DIR = REPO_ROOT / "results" / "research-quality-cleanup"
+PRIMARY_RESULTS_DIR = REPO_ROOT / "results" / "final-benchmark-v0.3"
+LEGACY_RESULTS_DIR = REPO_ROOT / "results" / "research-quality-cleanup"
+RESULTS_DIR = PRIMARY_RESULTS_DIR if (PRIMARY_RESULTS_DIR / "aggregate_summary.csv").exists() else LEGACY_RESULTS_DIR
 IMAGES_DIR = REPO_ROOT / "docs" / "images"
 GITHUB_URL = "https://github.com/swarnarajugovindalapudi/drift-aware-supply-chain-forecasting"
+
+DETECTOR_METHODS = {
+    "graph_gru_cusum_triggered",
+    "graph_gru_ph_triggered",
+    "graph_gru_policy_triggered",
+    "graph_gru_var_aware_triggered",
+}
 
 METHOD_LABELS = {
     "last_value": "Last value",
@@ -27,6 +36,7 @@ METHOD_LABELS = {
     "graph_gru_cusum_triggered": "Graph-GRU + CUSUM (1/1)",
     "graph_gru_ph_triggered": "Graph-GRU + Page-Hinkley",
     "graph_gru_policy_triggered": "Graph-GRU + Policy (2/3)",
+    "graph_gru_var_aware_triggered": "Graph-GRU + Var-Aware gate",
 }
 
 SCENARIO_LABELS = {
@@ -130,7 +140,7 @@ if section == "Project overview":
     )
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Baselines compared", "9")
+    k1.metric("Baselines / methods", str(len(bench["agg"]["method"].unique())) if bench is not None else "9")
     k2.metric("Held-out synthetic seeds", "10 (301–310)")
     k3.metric("Graph-GRU parameters", "4,001 (frozen)")
     k4.metric("Online adapter parameters", "48 (affine head)")
@@ -326,19 +336,50 @@ elif section == "Benchmark results":
         format_func=lambda s: SCENARIO_LABELS.get(s, s),
     )
 
-    sub = agg[agg["scenario"] == chosen_scenario].copy()
-    sub["label"] = sub["method"].map(lambda m: METHOD_LABELS.get(m, m))
-    show_cols = [
-        c for c in [
-            "label", "MAE_mean", "MAE_std", "RMSE_mean", "WAPE_mean",
-            "detect_rate", "fa_rate", "missed_count", "delay_mean", "delay_std", "delay_n",
-            "updates_mean", "update_frac_mean", "recovered_count",
-        ]
-        if c in sub.columns
-    ]
-    st.markdown(f"#### Results for `{chosen_scenario}` (mean ± std across 10 synthetic seeds)")
-    st.dataframe(sub[show_cols].sort_values("MAE_mean"), width="stretch", hide_index=True)
+    sub = agg[agg["scenario"] == chosen_scenario].copy().sort_values("MAE_mean")
+    required_cols = {"method", "MAE_mean", "MAE_std", "RMSE_mean"}
+    if not required_cols.issubset(sub.columns):
+        st.error(f"Benchmark schema missing required columns: {sorted(required_cols - set(sub.columns))}")
+        st.stop()
 
+    def _fmt_row(r: pd.Series) -> dict:
+        uses_det = r["method"] in DETECTOR_METHODS
+        is_adaptive = uses_det or r["method"] == "graph_gru_always_adapter"
+        n_s = int(r["n_seeds"]) if "n_seeds" in r and pd.notna(r["n_seeds"]) else 10
+        if not uses_det:
+            det_str = "N/A"
+            prem_str = "N/A"
+            missed_str = "N/A"
+            delay_str = "N/A"
+        else:
+            det_str = "N/A" if chosen_scenario == "none" else f"{100 * r['detect_rate']:.0f}%"
+            prem_str = f"{100 * r['fa_rate']:.0f}%"
+            missed_str = "N/A" if chosen_scenario == "none" else f"{int(r['missed_count'])}/{n_s}"
+            if chosen_scenario != "none" and pd.notna(r.get("delay_mean")) and int(r.get("delay_n", 0)) > 0:
+                ds = f"{r['delay_std']:.1f}" if pd.notna(r.get("delay_std")) else "0.0"
+                delay_str = f"{r['delay_mean']:.1f} ± {ds} (n={int(r['delay_n'])})"
+            else:
+                delay_str = "—"
+        upd_str = f"{r['updates_mean']:.1f} ({100 * r['update_frac_mean']:.1f}%)" if is_adaptive else "0 (0%)"
+        rec_str = "N/A" if chosen_scenario == "none" else f"{int(r['recovered_count'])}/{n_s}"
+        return {
+            "Method": METHOD_LABELS.get(r["method"], r["method"]),
+            "MAE (mean ± std)": f"{r['MAE_mean']:.3f} ± {r['MAE_std']:.3f}",
+            "RMSE": f"{r['RMSE_mean']:.3f}",
+            "Post-shift detect": det_str,
+            "Premature / FA": prem_str,
+            "Missed": missed_str,
+            "Delay (steps)": delay_str,
+            "Updates (/200)": upd_str,
+            "Recovered": rec_str,
+        }
+
+    formatted_df = pd.DataFrame([_fmt_row(row) for _, row in sub.iterrows()])
+    st.markdown(f"#### Results for `{chosen_scenario}` (mean ± std across 10 synthetic seeds)")
+    st.caption("`N/A` marks detector metrics that do not apply to methods without a drift detector (never shown as `0`).")
+    st.dataframe(formatted_df, width="stretch", hide_index=True)
+
+    sub["label"] = sub["method"].map(lambda m: METHOD_LABELS.get(m, m))
     st.bar_chart(sub.set_index("label")["MAE_mean"], height=300)
 
     with st.expander("Paired seed-level differences (95% t-intervals)"):

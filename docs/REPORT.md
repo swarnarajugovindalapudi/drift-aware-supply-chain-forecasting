@@ -132,3 +132,14 @@ Earlier tables computed `first_alarm - shock_at`, which produced misleading nega
 
 ### Generated plots (`docs/images/`)
 * `benchmark_mae_bars.png`, `benchmark_tradeoff_updates_mae.png`, `benchmark_forecast_abrupt.png`, `benchmark_detector_signal.png`, `benchmark_no_shift_forecast.png`, `benchmark_no_shift_control.png`.
+
+## 10. Research Extension: Variance-Aware Drift Gate (10th Method, `results/final-benchmark-v0.3/`)
+
+*Freshly generated across all 10 baselines, 6 scenarios, and 10 held-out seeds (`301–310`, `epochs=15`, `524.3s` CPU). Historical 9-baseline artifacts remain preserved in `results/research-quality-cleanup/`.*
+
+- **Mechanism (`VarianceAwareDriftGate`, `src/drift_supply/drift.py`):** Computes per-node trailing-window signed location-to-scale ratio `|mean_w(r)| / max(std_w(r), sigma_floor)`, aggregates across nodes with the upper quartile (`q = 0.75`), calibrates on late validation residuals, and monitors via CUSUM (`confirm_window=2, confirm_required=2`).
+- **Dev tuning (`seeds 201–205`, `282.6s`):** Froze `window_size=7, threshold_sigma=10.0, allowance_fraction=2.0` (`noise_detect=0/5`, `noise_updates=0.0`, `ab7_detect=5/5`, `none_fa=3/5`).
+- **Held-out results (`seeds 301–310`):**
+  - **`noise_3x` (targeted failure mode):** Alarms dropped from **`10/10` → `2/10` (`0` premature)**, updates dropped from **`159.0` → `16.3` (−90%)**, MAE unchanged (`2.213` vs. `2.214`).
+  - **All 4 structural shifts:** **`10/10` post-shift detection, `0/10` premature, `0/10` missed** (`abrupt_3.0` delay `5.7 ± 0.7`, `abrupt_7.0` `5.2 ± 0.6`, `gradual_7.0` `12.4 ± 2.5`, `correlation_0.62` `29.7 ± 31.6`).
+  - **Honest trade-off / negative result:** On **`none` control**, false alarms rose to **`5/10` (`50%`, `18.3` updates)** vs. **`2/10` (`20%`, `15.2` updates)** for `Policy (2-of-3)` because a 7-day sample std occasionally dips low under stationary noise. Consequently, `CUSUM + Policy (2-of-3)` remains the default, while `VarianceAwareDriftGate` is reported as a complementary noise-resistant option and motivated next step (robustified/shrunk denominator).
