@@ -1,0 +1,55 @@
+{
+  "synthetic": true,
+  "mode": "final",
+  "seeds": [
+    301,
+    302,
+    303,
+    304,
+    305,
+    306,
+    307,
+    308,
+    309,
+    310
+  ],
+  "epochs": 15,
+  "scenarios": [
+    "none",
+    "abrupt_3.0",
+    "abrupt_7.0",
+    "gradual_7.0",
+    "noise_3x",
+    "correlation_0.62"
+  ],
+  "frozen_policy": {
+    "detector_type": "cusum",
+    "threshold_sigma": 4.0,
+    "allowance_fraction": 1.0,
+    "policy_mode": "latch",
+    "confirm_window": 3,
+    "confirm_required": 2,
+    "cooldown_steps": 0
+  },
+  "variance_aware_gate": {
+    "window_size": 7,
+    "quantile": 0.75,
+    "threshold_sigma": 10.0,
+    "allowance_fraction": 2.0,
+    "confirm_window": 2,
+    "confirm_required": 2
+  },
+  "machine": {
+    "platform": "Windows-11-10.0.26300-SP0",
+    "python": "3.12.10",
+    "torch": "2.16.0+cpu",
+    "numpy": "2.5.5",
+    "pandas": "3.1.2",
+    "device": "cpu"
+  },
+  "total_wall_seconds": 524.3486663999502,
+  "trace_seed": 301,
+  "base_commit": "22df83b47140d3c74a1b0964a6bea97d7ea8e08a",
+  "git_branch": "feature/streamlit-research-showcase",
+  "generated_fresh": true
+}

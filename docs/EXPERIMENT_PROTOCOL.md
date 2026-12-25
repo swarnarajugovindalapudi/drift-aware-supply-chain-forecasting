@@ -118,3 +118,15 @@ Dev tuning completed on seeds `201–205` (`epochs=15`, `outputs/full_benchmark/
 * Smooth Gaussian noise and fixed weekly sine wave; real demand is often intermittent (e.g., 46.1% zeros in SupplyGraph).
 * Frozen 4,001-parameter GRU + 48-parameter affine adapter; does not fine-tune neural weights online.
 * Synthetic shifts are idealized single-regime changes at day `560`, not multi-shock real-world disruptions.
+
+## 11. Extension Addendum: Variance-Aware Drift Gate (10th Method, Pre-Registered)
+
+*Added prior to running the fresh 10-baseline development tuning (`201–205`) and held-out final evaluation (`301–310`) into `results/final-benchmark-v0.3/`.*
+
+* **Motivation:** Absolute-error CUSUM and Page-Hinkley alarm `10/10` times on `noise_3x` (pure variance inflation) where affine calibration provides no accuracy gain (`2.213` frozen vs. `2.209–2.214` adapted).
+* **Hypothesis (testable, not assumed):** Monitoring a trailing-window **signed location-to-scale ratio** $z_n = |\bar{r}_{W,n}| / \max(s_{W,n}, \sigma_{\text{floor}, n})$ aggregated across nodes by upper quartile (`quantile = 0.75`) and fed into a validation-calibrated CUSUM detector can suppress unhelpful alarms under `noise_3x` while retaining detection on directional level shifts (`abrupt_3.0`, `abrupt_7.0`, `gradual_7.0`).
+* **Potential trade-off:** Zero-mean coupling changes (`correlation_0.62`) or small gradual ramps may be detected slower or missed; this will be reported honestly across all 6 scenarios.
+* **Dev tuning grid (disjoint seeds `201–205` only):** `window_size ∈ {7, 10, 14}`, `threshold_sigma ∈ {4.0, 6.0, 8.0}`, `confirm_window=2, confirm_required=2`, `quantile=0.75`, `allowance_fraction=1.0`.
+* **Selection rule:** Prefer lowest sum of `none` false-alarm rate + `noise_3x` alarm rate among configurations that keep `abrupt_7.0` post-shift detection rate ≥ 0.80; break ties by lowest `abrupt_7.0` MAE, then lowest `abrupt_7.0` delay.
+* **Output preservation:** Saved to a new tracked directory **`results/final-benchmark-v0.3/`** while keeping `results/research-quality-cleanup/` untouched as historical.
+* **Frozen after dev tuning (`seeds 201–205`, `282.6s`, `results/final-benchmark-v0.3/dev_va_summary.csv`):** `window_size=7`, `quantile=0.75`, `threshold_sigma=10.0`, `allowance_fraction=2.0`, `confirm_window=2`, `confirm_required=2` (`noise_detect=0/5`, `noise_fa=0/5`, `noise_updates=0.0`, `ab7_detect=5/5`, `ab7_mae=1.623`, `ab7_delay=5.0`, `none_fa=3/5`).

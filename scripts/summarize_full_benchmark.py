@@ -26,6 +26,7 @@ METHOD_ORDER = [
     "graph_gru_cusum_triggered",
     "graph_gru_ph_triggered",
     "graph_gru_policy_triggered",
+    "graph_gru_var_aware_triggered",
 ]
 
 SHORT_LABEL = {
@@ -37,7 +38,8 @@ SHORT_LABEL = {
     "graph_gru_always_adapter": "Always",
     "graph_gru_cusum_triggered": "CUSUM",
     "graph_gru_ph_triggered": "Page-Hinkley",
-    "graph_gru_policy_triggered": "Policy",
+    "graph_gru_policy_triggered": "Policy (2/3)",
+    "graph_gru_var_aware_triggered": "Var-Aware",
 }
 
 
@@ -49,6 +51,9 @@ def _paired_table(df: pd.DataFrame) -> pd.DataFrame:
         ("graph_gru_policy_triggered", "graph_gru_always_adapter", "MAE", ">0 means always better"),
         ("graph_gru_policy_triggered", "graph_gru_cusum_triggered", "MAE", ">0 means CUSUM better"),
         ("graph_gru_ph_triggered", "graph_gru_cusum_triggered", "MAE", ">0 means CUSUM better"),
+        ("graph_gru_var_aware_triggered", "graph_gru_policy_triggered", "MAE", ">0 means Policy better"),
+        ("graph_gru_var_aware_triggered", "graph_gru_cusum_triggered", "MAE", ">0 means CUSUM better"),
+        ("graph_gru_var_aware_triggered", "graph_gru_always_adapter", "MAE", ">0 means always better"),
     ]
     rows = []
     for scenario in df["scenario"].unique():
@@ -96,7 +101,7 @@ def _plot_mae_bars(agg: pd.DataFrame, out_path: Path) -> None:
         ax.set_title(scen)
         ax.set_ylabel("Test MAE")
         ax.grid(axis="y", alpha=0.25)
-    fig.suptitle("9-Baseline Test MAE (mean ± std across held-out synthetic seeds 301–310)", fontsize=12)
+    fig.suptitle("10-Baseline Test MAE (mean ± std across held-out synthetic seeds 301–310)", fontsize=12)
     fig.tight_layout()
     fig.savefig(out_path, dpi=150)
     plt.close(fig)
@@ -109,7 +114,8 @@ def _plot_tradeoff(agg: pd.DataFrame, out_path: Path) -> None:
         ("graph_gru_always_adapter", "o", "Always-on"),
         ("graph_gru_cusum_triggered", "s", "CUSUM (1/1)"),
         ("graph_gru_ph_triggered", "^", "Page-Hinkley"),
-        ("graph_gru_policy_triggered", "D", "Policy"),
+        ("graph_gru_policy_triggered", "D", "Policy (2/3)"),
+        ("graph_gru_var_aware_triggered", "P", "Var-Aware"),
     ]
     fig, axes = plt.subplots(1, len(shifted), figsize=(3.4 * len(shifted), 3.8), sharey=False)
     if len(shifted) == 1:
@@ -285,7 +291,7 @@ def main() -> None:
         "|---|---|---:|---:|---:|---:|---:|---:|",
     ])
     for s in scenarios:
-        for m in ["graph_gru_always_adapter", "graph_gru_cusum_triggered", "graph_gru_ph_triggered", "graph_gru_policy_triggered"]:
+        for m in ["graph_gru_always_adapter", "graph_gru_cusum_triggered", "graph_gru_ph_triggered", "graph_gru_policy_triggered", "graph_gru_var_aware_triggered"]:
             hit = agg[(agg["scenario"] == s) & (agg["method"] == m)]
             if hit.empty:
                 continue

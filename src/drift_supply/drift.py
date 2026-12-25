@@ -432,3 +432,182 @@ def score_alarm_outcome(
         false_alarm_count_before_shift=len(pre_alarms),
         detection_status="premature_latched" if premature else "missed",
     )
+
+
+def _signed_location_scale_score(
+    window_residuals: np.ndarray,
+    sigma_floor: np.ndarray,
+    quantile: float,
+) -> float:
+    """Compute a scale-free upper-quantile signed location-shift statistic.
+
+    For each node n, computes |mean_w(r)| / max(std_w(r), sigma_floor[n]) over the
+    trailing window of signed residuals r = pred - actual. Under pure zero-mean
+    variance inflation, numerator and denominator scale together so the ratio
+    stays approximately invariant; under a directional level shift, |mean_w(r)|
+    grows while within-window std stays near baseline.
+    """
+    mean_r = np.mean(window_residuals, axis=0)
+    std_r = np.std(window_residuals, axis=0, ddof=1)
+    denom = np.maximum(std_r, sigma_floor)
+    snr = np.abs(mean_r) / denom
+    return float(np.quantile(snr, quantile))
+
+
+@dataclass
+class VarianceAwareDriftGate:
+    """Causal location-vs-scale residual drift gate using a trailing signed-residual window.
+
+    Warm-started strictly from validation signed residuals `[T_val, N]`. At each
+    test step, receives only the newly revealed per-node signed residual vector
+    `pred_z[t] - actual_z[t]` and never accesses shift metadata.
+    """
+    detector: CUSUMDriftDetector
+    sigma_floor: np.ndarray
+    window_size: int = 10
+    quantile: float = 0.75
+    confirm_window: int = 2
+    confirm_required: int = 2
+    _buffer: deque[np.ndarray] = field(init=False, repr=False)
+    _recent_raw: deque[bool] = field(init=False, repr=False)
+    latched_active: bool = False
+    confirmed_alarms: int = 0
+    last_score: float = float("nan")
+
+    def __post_init__(self) -> None:
+        if self.window_size < 3:
+            raise ValueError(f"window_size must be >= 3; got {self.window_size}.")
+        if not (0.0 < self.quantile <= 1.0):
+            raise ValueError(f"quantile must be in (0, 1]; got {self.quantile}.")
+        if self.confirm_window < 1:
+            raise ValueError(f"confirm_window must be >= 1; got {self.confirm_window}.")
+        if not (1 <= self.confirm_required <= self.confirm_window):
+            raise ValueError(
+                f"confirm_required must satisfy 1 <= confirm_required <= confirm_window "
+                f"({self.confirm_window}); got {self.confirm_required}."
+            )
+        self._buffer = deque(maxlen=self.window_size)
+        self._recent_raw = deque(maxlen=self.confirm_window)
+
+    @classmethod
+    def fit(
+        cls,
+        val_signed_residuals: np.ndarray,
+        window_size: int = 10,
+        quantile: float = 0.75,
+        threshold_sigma: float = 4.0,
+        allowance_fraction: float = 1.0,
+        confirm_window: int = 2,
+        confirm_required: int = 2,
+    ) -> VarianceAwareDriftGate:
+        """Calibrate baseline SNR distribution strictly from validation signed residuals."""
+        arr = np.asarray(val_signed_residuals, dtype=float)
+        if arr.ndim != 2:
+            raise ValueError(f"val_signed_residuals must be 2D [time, nodes]; got shape {arr.shape}.")
+        if not np.isfinite(arr).all():
+            raise ValueError("val_signed_residuals contains NaN or inf.")
+        if arr.shape[0] < window_size + 5:
+            raise ValueError(
+                f"Need at least window_size + 5 ({window_size + 5}) validation steps; got {arr.shape[0]}."
+            )
+        if window_size < 3:
+            raise ValueError(f"window_size must be >= 3; got {window_size}.")
+        if not (0.0 < quantile <= 1.0):
+            raise ValueError(f"quantile must be in (0, 1]; got {quantile}.")
+        th, al = _validate_detector_params(threshold_sigma, allowance_fraction)
+
+        raw_std = np.std(arr, axis=0, ddof=1)
+        sigma_floor = np.where(raw_std < 1e-8, 1e-3, raw_std).astype(float)
+
+        val_scores = np.array(
+            [
+                _signed_location_scale_score(arr[i - window_size + 1:i + 1], sigma_floor, quantile)
+                for i in range(window_size - 1, arr.shape[0])
+            ],
+            dtype=float,
+        )
+        base_detector = CUSUMDriftDetector.fit(val_scores, threshold_sigma=th, allowance_fraction=al)
+        gate = cls(
+            detector=base_detector,
+            sigma_floor=sigma_floor,
+            window_size=window_size,
+            quantile=quantile,
+            confirm_window=confirm_window,
+            confirm_required=confirm_required,
+        )
+        # Warm-start the trailing buffer with the final validation residuals (strictly pre-test).
+        for row in arr[-window_size:]:
+            gate._buffer.append(row.copy())
+        return gate
+
+    @property
+    def baseline_mean(self) -> float:
+        return self.detector.baseline_mean
+
+    @property
+    def baseline_std(self) -> float:
+        return self.detector.baseline_std
+
+    def step(self, signed_residual: np.ndarray) -> PolicyDecision:
+        """Process one newly revealed per-node signed residual vector causally."""
+        vec = np.asarray(signed_residual, dtype=float).reshape(-1)
+        if vec.shape != self.sigma_floor.shape:
+            raise ValueError(
+                f"Expected signed_residual shape {self.sigma_floor.shape}; got {vec.shape}."
+            )
+        if not np.isfinite(vec).all():
+            return PolicyDecision(
+                raw_alarm=False,
+                confirmed_alarm=False,
+                should_update=self.latched_active,
+                in_cooldown=False,
+            )
+
+        self._buffer.append(vec.copy())
+        if len(self._buffer) < self.window_size:
+            return PolicyDecision(
+                raw_alarm=False,
+                confirmed_alarm=False,
+                should_update=self.latched_active,
+                in_cooldown=False,
+            )
+
+        window_arr = np.stack(list(self._buffer), axis=0)
+        score = _signed_location_scale_score(window_arr, self.sigma_floor, self.quantile)
+        self.last_score = score
+        self.detector.update(score)
+        raw_alarm = bool(self.detector.last_raw_alarm)
+
+        if self.latched_active:
+            return PolicyDecision(
+                raw_alarm=raw_alarm,
+                confirmed_alarm=False,
+                should_update=True,
+                in_cooldown=False,
+            )
+
+        self._recent_raw.append(raw_alarm)
+        confirmed = sum(self._recent_raw) >= self.confirm_required
+        if not confirmed:
+            return PolicyDecision(
+                raw_alarm=raw_alarm,
+                confirmed_alarm=False,
+                should_update=False,
+                in_cooldown=False,
+            )
+
+        self.confirmed_alarms += 1
+        self.latched_active = True
+        return PolicyDecision(
+            raw_alarm=raw_alarm,
+            confirmed_alarm=True,
+            should_update=True,
+            in_cooldown=False,
+        )
+
+    def reset(self) -> None:
+        self.detector.reset()
+        self._buffer.clear()
+        self._recent_raw.clear()
+        self.latched_active = False
+        self.last_score = float("nan")

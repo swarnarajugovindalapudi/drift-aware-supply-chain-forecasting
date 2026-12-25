@@ -20,6 +20,7 @@ from drift_supply.drift import (
     CUSUMDriftDetector,
     DetectorPolicy,
     PageHinkleyDriftDetector,
+    VarianceAwareDriftGate,
     build_detector_policy,
     build_drift_detector,
     score_alarm_outcome,
@@ -139,6 +140,48 @@ def test_detector_has_no_shift_metadata_parameter():
     for cls_or_fn in (CUSUMDriftDetector.update, PageHinkleyDriftDetector.update, DetectorPolicy.step):
         params = set(inspect.signature(cls_or_fn).parameters.keys())
         assert params == {"self", "error"}
+    gate_params = set(inspect.signature(VarianceAwareDriftGate.step).parameters.keys())
+    assert gate_params == {"self", "signed_residual"}
+
+
+def test_variance_aware_gate_separates_location_from_noise():
+    rng = np.random.default_rng(123)
+    val_res = rng.normal(0.0, 1.0, size=(60, 12))
+    gate = VarianceAwareDriftGate.fit(
+        val_res, window_size=10, quantile=0.75,
+        threshold_sigma=8.0, allowance_fraction=2.0,
+        confirm_window=2, confirm_required=2,
+    )
+    # Stationary stream should stay quiet.
+    stationary_alarms = [gate.step(rng.normal(0.0, 1.0, size=12)).confirmed_alarm for _ in range(40)]
+    assert not any(stationary_alarms)
+
+    # Pure 3x zero-mean variance inflation should NOT trigger a location-shift alarm.
+    gate_noise = VarianceAwareDriftGate.fit(
+        val_res, window_size=10, quantile=0.75,
+        threshold_sigma=8.0, allowance_fraction=2.0,
+        confirm_window=2, confirm_required=2,
+    )
+    noise_alarms = [gate_noise.step(rng.normal(0.0, 3.0, size=12)).confirmed_alarm for _ in range(60)]
+    assert not any(noise_alarms)
+
+    # Directional level shift on 4/12 (33%) nodes MUST trigger.
+    gate_shift = VarianceAwareDriftGate.fit(
+        val_res, window_size=10, quantile=0.75,
+        threshold_sigma=8.0, allowance_fraction=2.0,
+        confirm_window=2, confirm_required=2,
+    )
+    shift_alarms = []
+    for _ in range(25):
+        vec = rng.normal(0.0, 1.0, size=12)
+        vec[:4] -= 3.5
+        shift_alarms.append(gate_shift.step(vec).confirmed_alarm)
+    assert any(shift_alarms)
+
+    # Non-finite residual vector is handled safely without raising or alarming.
+    nan_decision = gate_shift.step(np.full(12, np.nan))
+    assert nan_decision.raw_alarm is False
+    assert nan_decision.confirmed_alarm is False
 
 
 def test_score_alarm_outcome_all_seven_cases():
