@@ -239,7 +239,28 @@ A 10th method — `VarianceAwareDriftGate` (`src/drift_supply/drift.py`, trailin
 
 * **`noise_3x` suppression:** Alarms dropped from **`10/10` → `2/10`**, updates dropped from **`159.0` → `16.3` (−90%)**, with unchanged MAE (`2.213` vs. `2.214`).
 * **All 4 structural shifts:** **`10/10` detected, `0/10` premature, `0/10` missed** (modest delay trade-off: `abrupt_7.0` `5.2 ± 0.6` vs. `1.0 ± 0.0`).
-* **Honest trade-off (`none` control):** False alarms rose to **`5/10`** (vs. **`2/10`** for `Policy (2-of-3)`), so `CUSUM + 2-of-3` remains the default. See [`docs/PRESENTATION.md`](docs/PRESENTATION.md) for the 8-slide supervisor deck and 5-minute speaking script.
+* **Honest trade-off (`none` control):** False alarms rose to **`5/10`** (vs. **`2/10`** for `Policy (2-of-3)`), so `CUSUM + 2-of-3` remains the benchmark's selected policy. Note that `configs/default.yaml` and the demo script use 1-of-1; pass `--drift-confirm-window 3 --drift-confirm-required 2` to use 2-of-3. See [`docs/PRESENTATION.md`](docs/PRESENTATION.md) for the 8-slide supervisor deck and 5-minute speaking script.
+
+To reproduce the v0.3 results (the script's default variance-aware settings differ, so pass these explicitly):
+
+```powershell
+python scripts/run_full_benchmark.py --mode final --epochs 15 --va-window 7 --va-threshold-sigma 10.0 --va-allowance-fraction 2.0 --out-dir outputs/final_benchmark_v03
+```
+
+Numbers may differ slightly between machines and library versions.
+
+### Confirmation on new seeds (`401–410`, SYNTHETIC)
+
+The gate was designed after the noise-shift failure had been seen on seeds `301–310`, so it was rerun with unchanged settings on new seeds (Linux, CPU). Run-level results: [`results/confirmation-seeds-401-410/final_runs.csv`](results/confirmation-seeds-401-410/final_runs.csv).
+
+| Measure | 2-of-3 policy | Variance-aware gate |
+|---|---:|---:|
+| Noise shift: seeds with an alarm | 9/10 | 1/10 |
+| Noise shift: mean updates (of 200) | 159.2 | 2.4 |
+| Four structural shifts: detected, per shift | 9/10 | 10/10 |
+| No-shift control: false alarms | 3/10 | 4/10 |
+| Abrupt +7: MAE | 1.516 | 1.556 |
+| Abrupt +7: mean delay (steps) | 1.0 | 5.3 |
 
 ## Streamlit Community Cloud deployment
 
