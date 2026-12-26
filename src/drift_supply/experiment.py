@@ -411,9 +411,9 @@ def run_experiment(
     plt.close(fig)
 
     # Plot base forecast error and the detector threshold/reference.
-    test_step_errors = np.mean(np.abs(graph_arr - actual_arr), axis=1)
+    test_step_errors = np.array([r["base_error_z"] for r in rows])
     fig, ax = plt.subplots(figsize=(13, 4.5))
-    ax.plot(test_times, test_step_errors, label="Frozen graph-model MAE per time step")
+    ax.plot(test_times, test_step_errors, label="Frozen graph-model standardized error")
     ax.axhline(detector_policy.baseline_mean, linestyle="--", label="Validation baseline mean error")
     if shift_index is not None:
         ax.axvline(shift_index, linestyle="--", label="Synthetic shift time")
@@ -421,7 +421,7 @@ def run_experiment(
         ax.axvline(alarm_t, color="red", linestyle=":", alpha=0.65)
     ax.set_title("Residual monitoring and detected drift")
     ax.set_xlabel("Time index")
-    ax.set_ylabel("Mean absolute error")
+    ax.set_ylabel("Mean absolute error (standardized)")
     ax.legend()
     ax.grid(True, alpha=0.25)
     fig.tight_layout()
