@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "drift-aware-supply-chain-ml"
-version = "0.2.0"
+version = "0.3.0"
 description = "Research starter for drift-aware online graph-temporal forecasting of supply-chain demand"
 readme = "README.md"
 requires-python = ">=3.10,<3.13"

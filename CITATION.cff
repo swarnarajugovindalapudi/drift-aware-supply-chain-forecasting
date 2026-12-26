@@ -4,6 +4,6 @@ title: "Drift-Aware Online Learning for Supply-Chain Demand Forecasting with Gra
 authors:
   - family-names: "Govindalapudi"
     given-names: "Swarna Raju"
-version: 0.2.0
-date-released: 2026-12-24
+version: 0.3.0
+date-released: 2026-12-26
 license: MIT

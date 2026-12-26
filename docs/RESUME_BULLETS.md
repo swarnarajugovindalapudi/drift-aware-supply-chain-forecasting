@@ -5,7 +5,7 @@
 ## 3 Resume Bullets
 
 1. **Built a leakage-audited online forecasting prototype in PyTorch** (`drift_supply`): trained a 4,001-parameter shared Graph-GRU (one-hop neighbor context) and paired it with a 48-parameter per-node affine online adapter gated by CUSUM / Page-Hinkley residual drift detectors across 4 synthetic shift regimes.
-2. **Designed a reproducible multi-seed evaluation protocol** (5 seeds, 20 epochs, chronological splits, train-only scaling, paired seed-by-seed t-tests, 6 unit tests): reduced synthetic abrupt-shift MAE from `3.06 ± 0.06` (frozen) to `1.65 ± 0.07` (triggered) with 20–24% fewer updates than always-on adaptation (`1.64 ± 0.07`), while documenting noise-shift and non-recovery failure modes.
+2. **Designed a reproducible multi-seed evaluation protocol** (5 seeds, 20 epochs, chronological splits, train-only scaling, paired seed-by-seed t-tests, 14 unit tests): reduced synthetic abrupt-shift MAE from `3.06 ± 0.06` (frozen) to `1.65 ± 0.07` (triggered) with 20–24% fewer updates than always-on adaptation (`1.64 ± 0.07`), while documenting noise-shift and non-recovery failure modes.
 3. **Conducted real-data readiness and literature audits**: tuned Page-Hinkley vs. CUSUM on disjoint dev seeds (`101–103`) before testing on held-out seeds (`42–46`) with a no-shift control (exposing a 20% false-alarm rate), and audited SupplyGraph (`LGPL-2.1`, 221 days, 46.1% zeros, duplicate `POP001L12P` ID mismatch) prior to modelling.
 
 ## 3 Interview Talking Points

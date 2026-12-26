@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.3.0 - 2026-12-26
+
+- Add `VarianceAwareDriftGate` and a 10-method benchmark (`results/final-benchmark-v0.3/`).
+- Recheck the gate with unchanged settings on new seeds `401–410` (`results/confirmation-seeds-401-410/`).
+- Fix the drift monitor plot so the residual and baseline are both in standardized units.
+- Document the exact v0.3 reproduction command and the detector default; update stale dashboard text.
+
 ## 0.2.0 - 2026-12-24
 
 - Run 5-seed (`42, 43, 44, 45, 46`), 20-epoch synthetic benchmark across all four shift types (`outputs/seed_sweep_final`).

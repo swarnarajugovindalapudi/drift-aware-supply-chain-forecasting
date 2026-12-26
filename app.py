@@ -73,7 +73,7 @@ def load_demo_run(run_dir: str) -> tuple[pd.DataFrame, pd.DataFrame, dict] | Non
 
 @st.cache_data
 def load_benchmark_bundle(results_dir: str) -> dict | None:
-    """Load tracked 9-baseline held-out benchmark tables and metadata."""
+    """Load tracked held-out benchmark tables and metadata."""
     path = Path(results_dir)
     agg_path = path / "aggregate_summary.csv"
     paired_path = path / "paired_comparisons.csv"
@@ -140,7 +140,7 @@ if section == "Project overview":
     )
 
     k1, k2, k3, k4 = st.columns(4)
-    k1.metric("Baselines / methods", str(len(bench["agg"]["method"].unique())) if bench is not None else "9")
+    k1.metric("Baselines / methods", str(len(bench["agg"]["method"].unique())) if bench is not None else "10")
     k2.metric("Held-out synthetic seeds", "10 (301–310)")
     k3.metric("Graph-GRU parameters", "4,001 (frozen)")
     k4.metric("Online adapter parameters", "48 (affine head)")
@@ -311,7 +311,7 @@ elif section == "Drift detection":
 # 4. Benchmark Results
 # ---------------------------------------------------------------------------
 elif section == "Benchmark results":
-    st.subheader("Primary held-out benchmark: 9 baselines × 6 scenarios (SYNTHETIC)")
+    st.subheader("Primary held-out benchmark: 10 methods × 6 scenarios (SYNTHETIC)")
     if bench is None:
         st.error(f"Tracked benchmark files not found in `{RESULTS_DIR}`.")
         st.stop()
@@ -324,8 +324,7 @@ elif section == "Benchmark results":
     st.caption(
         f"Held-out seeds: `{bmeta['seeds']}` (`n = {len(bmeta['seeds'])}`) · "
         f"Dev tuning seeds: `[201, 202, 203, 204, 205]` (disjoint) · "
-        f"Epochs: `{bmeta['epochs']}` · Source commit: `{bmeta.get('original_benchmark_source_commit', 'bef130a')[:7]}` · "
-        f"Scoring fix commit: `{bmeta.get('scoring_correction_commit', '4787b75')[:7]}`"
+        f"Epochs: `{bmeta['epochs']}` · Base commit: `{bmeta.get('base_commit', 'not recorded')[:7]}`"
     )
 
     scenarios = [s for s in SCENARIO_LABELS if s in set(agg["scenario"])]
@@ -392,7 +391,7 @@ elif section == "Benchmark results":
     mae_img = IMAGES_DIR / "benchmark_mae_bars.png"
     tradeoff_img = IMAGES_DIR / "benchmark_tradeoff_updates_mae.png"
     if mae_img.exists():
-        st.image(str(mae_img), caption="9-baseline test MAE with std error bars across 10 held-out synthetic seeds")
+        st.image(str(mae_img), caption="Test MAE with std error bars across 10 held-out synthetic seeds")
     if tradeoff_img.exists():
         st.image(str(tradeoff_img), caption="Accuracy vs. update-count trade-off across adaptive policies (synthetic)")
 
@@ -465,8 +464,8 @@ elif section == "Limitations & future work":
         "as future comparison baselines."
     )
     st.success(
-        "Implement and evaluate a **variance-aware drift gate** that distinguishes mean residual shift from "
-        "pure variance inflation using the same disjoint seed protocol (`201–205` dev, `301–310` held-out).",
+        "Evaluate on **real demand data** with a verified target and graph. The variance-aware gate "
+        "is implemented and was rechecked on new synthetic seeds (`401–410`).",
         title="Single highest-value next research step",
     )
 
@@ -492,10 +491,11 @@ else:
         "# Run unit tests and launch this showcase\n"
         "python -m pytest -q\n"
         "streamlit run app.py\n\n"
-        "# Reproduce the 9-baseline held-out benchmark (synthetic)\n"
+        "# Reproduce the 10-method held-out benchmark (synthetic)\n"
         "python scripts/run_full_benchmark.py --mode dev --epochs 15 --out-dir outputs/full_benchmark\n"
         "python scripts/run_full_benchmark.py --mode final --epochs 15 --out-dir outputs/full_benchmark \\\n"
-        "  --policy-mode latch --confirm-window 3 --confirm-required 2 --cooldown-steps 0\n"
+        "  --policy-mode latch --confirm-window 3 --confirm-required 2 --cooldown-steps 0 \\\n"
+        "  --va-window 7 --va-threshold-sigma 10.0 --va-allowance-fraction 2.0\n"
         "python scripts/summarize_full_benchmark.py outputs/full_benchmark",
         language="bash",
     )
