@@ -267,7 +267,7 @@ The gate was designed after the noise-shift failure had been seen on seeds `301â
 The repository is configured to deploy as a lightweight, read-only research showcase website using tracked precomputed files (`demo_data/` and `results/research-quality-cleanup/`) with **no model training on page load** and minimal cloud dependencies (`requirements.txt`: `streamlit`, `pandas`, `numpy`).
 
 1. Open [Streamlit Community Cloud](https://share.streamlit.io/) and click **New app**.
-2. Select repository `swarnarajugovindalapudi/drift-aware-supply-chain-forecasting`, the branch containing the showcase (e.g. `main` once merged, or `feature/streamlit-research-showcase`), and main file path **`app.py`**.
+2. Select repository `swarnarajugovindalapudi/Drift-Triggered-Adaptive-Demand-Forecasting-for-Supply-Chains-Using-Graph-Neural-Networks`, the branch containing the showcase (e.g. `main` once merged, or `feature/streamlit-research-showcase`), and main file path **`app.py`**.
 3. Leave secrets empty (no API keys or private datasets are required) and click **Deploy**.
 4. To regenerate `demo_data/` locally:
    ```powershell
@@ -311,7 +311,7 @@ Before making the repo public:
 
 ## Suggested GitHub metadata
 
-- Repository name: `drift-aware-supply-chain-forecasting`
+- Repository name: `Drift-Triggered-Adaptive-Demand-Forecasting-for-Supply-Chains-Using-Graph-Neural-Networks`
 - Description: `Research prototype for drift-aware online graph-temporal demand forecasting with reproducible synthetic shifts and a SupplyGraph data adapter.`
 - Topics: `graph-neural-networks`, `time-series-forecasting`, `concept-drift`, `online-learning`, `supply-chain`, `pytorch`, `machine-learning`
 

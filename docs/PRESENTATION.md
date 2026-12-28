@@ -119,7 +119,7 @@ Source: `results/final-benchmark-v0.3/aggregate_summary.csv` (`epochs=15`, `524.
 2. **Real-data validation:** Resolve SupplyGraph `POP001L12P` / units upstream, or adopt a longer, clearly documented public graph time-series dataset.
 3. **Stronger online baselines & horizons:** Compare against verified implementations of FSNet, OneNet, CGLM, and multi-step forecasting.
 
-- **GitHub:** https://github.com/swarnarajugovindalapudi/drift-aware-supply-chain-forecasting
+- **GitHub:** https://github.com/swarnarajugovindalapudi/Drift-Triggered-Adaptive-Demand-Forecasting-for-Supply-Chains-Using-Graph-Neural-Networks
 - **Live Streamlit showcase:** https://drift-aware-supply-chain-forecasting-ydygky35qfcsqwkkmrf8z8.streamlit.app/
 - **Tracked artifacts:** `results/final-benchmark-v0.3/`, `docs/REPORT.md`, `docs/BENCHMARK_SUMMARY.md`, `docs/EXPERIMENT_PROTOCOL.md`
 

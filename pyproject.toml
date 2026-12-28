@@ -20,8 +20,8 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/swarnarajugovindalapudi/drift-aware-supply-chain-forecasting"
-Issues = "https://github.com/swarnarajugovindalapudi/drift-aware-supply-chain-forecasting/issues"
+Repository = "https://github.com/swarnarajugovindalapudi/Drift-Triggered-Adaptive-Demand-Forecasting-for-Supply-Chains-Using-Graph-Neural-Networks"
+Issues = "https://github.com/swarnarajugovindalapudi/Drift-Triggered-Adaptive-Demand-Forecasting-for-Supply-Chains-Using-Graph-Neural-Networks/issues"
 
 [project.optional-dependencies]
 dev = ["pytest>=8.0,<9.0", "ruff>=0.5,<1.0"]

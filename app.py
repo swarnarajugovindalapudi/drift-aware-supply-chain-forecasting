@@ -17,7 +17,7 @@ PRIMARY_RESULTS_DIR = REPO_ROOT / "results" / "final-benchmark-v0.3"
 LEGACY_RESULTS_DIR = REPO_ROOT / "results" / "research-quality-cleanup"
 RESULTS_DIR = PRIMARY_RESULTS_DIR if (PRIMARY_RESULTS_DIR / "aggregate_summary.csv").exists() else LEGACY_RESULTS_DIR
 IMAGES_DIR = REPO_ROOT / "docs" / "images"
-GITHUB_URL = "https://github.com/swarnarajugovindalapudi/drift-aware-supply-chain-forecasting"
+GITHUB_URL = "https://github.com/swarnarajugovindalapudi/Drift-Triggered-Adaptive-Demand-Forecasting-for-Supply-Chains-Using-Graph-Neural-Networks"
 
 DETECTOR_METHODS = {
     "graph_gru_cusum_triggered",
@@ -49,7 +49,7 @@ SCENARIO_LABELS = {
 }
 
 st.set_page_config(
-    page_title="Drift-Aware Supply-Chain Forecasting",
+    page_title="Drift-Triggered Adaptive Demand Forecasting for Supply Chains Using Graph Neural Networks",
     page_icon=":material/monitoring:",
     layout="wide",
 )
@@ -89,7 +89,7 @@ def load_benchmark_bundle(results_dir: str) -> dict | None:
     }
 
 
-st.title("Drift-Aware Online Learning for Supply-Chain Demand Forecasting")
+st.title("Drift-Triggered Adaptive Demand Forecasting for Supply Chains Using Graph Neural Networks")
 st.caption(
     "Research prototype · Graph-temporal forecasting with residual-triggered online affine calibration · "
     "IIT Roorkee Research Internship"
@@ -485,8 +485,8 @@ else:
     st.markdown("### Run locally")
     st.code(
         "# Clone and install full research + demo dependencies\n"
-        "git clone https://github.com/swarnarajugovindalapudi/drift-aware-supply-chain-forecasting.git\n"
-        "cd drift-aware-supply-chain-forecasting\n"
+        "git clone https://github.com/swarnarajugovindalapudi/Drift-Triggered-Adaptive-Demand-Forecasting-for-Supply-Chains-Using-Graph-Neural-Networks.git\n"
+        "cd Drift-Triggered-Adaptive-Demand-Forecasting-for-Supply-Chains-Using-Graph-Neural-Networks\n"
         "python -m pip install -e \".[dev,demo]\"\n\n"
         "# Run unit tests and launch this showcase\n"
         "python -m pytest -q\n"
